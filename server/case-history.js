@@ -33,7 +33,7 @@ router.get('/appointments/:id/case-history', async (req, res, next) => {
     if(visit.attended_by!==req.authUser.id)visit.metadata={...(visit.metadata || {}),virtualMeeting:null};
     const [sheet, history, documents, prescriptions] = await Promise.all([
       pool.query('SELECT * FROM case_sheets WHERE appointment_id = $1', [visit.id]),
-      pool.query(`SELECT a.id, a.doctor_id, a.appointment_at, a.service_type, a.status, a.notes, d.display_name AS doctor_name,
+      pool.query(`SELECT a.id, a.attended_by AS doctor_id, a.appointment_at, a.service_type, a.status, a.notes, d.display_name AS doctor_name,
         c.id AS case_sheet_id, c.data, c.calculations, c.version, c.updated_at
         FROM appointments a LEFT JOIN users d ON d.id = a.attended_by LEFT JOIN case_sheets c ON c.appointment_id = a.id
         WHERE a.patient_id = $1 AND a.status <> 'CANCELLED' ORDER BY a.appointment_at DESC`, [visit.patient_id]),
@@ -41,7 +41,7 @@ router.get('/appointments/:id/case-history', async (req, res, next) => {
       pool.query('SELECT id,appointment_id,doctor_id,status,medications,instructions,created_at FROM prescriptions WHERE patient_id=$1 ORDER BY created_at DESC',[visit.patient_id]),
     ]);
     const revisions = sheet.rowCount ? await pool.query('SELECT r.version, r.created_at, r.data, r.calculations, d.display_name AS doctor_name FROM case_sheet_revisions r JOIN users d ON d.id = r.doctor_id WHERE r.case_sheet_id = $1 ORDER BY r.version DESC', [sheet.rows[0].id]) : { rows: [] };
-    res.json({ appointment: visit, caseId: 'SC-' + visit.patient_id, canEdit:visit.attended_by===req.authUser.id && visit.status!=='CANCELLED',canAttend:!isPastAppointmentDate(visit.appointment_at)&&!visit.attended_by&&!['COMPLETED','CANCELLED'].includes(visit.status), sheet: sheet.rows[0] || null, history: history.rows, revisions: revisions.rows, documents:documents.rows,prescriptions:prescriptions.rows });
+    res.json({ appointment: visit, caseId: 'SC-' + visit.patient_id, canEdit:visit.attended_by===req.authUser.id && !['COMPLETED','CANCELLED'].includes(visit.status),canAttend:!isPastAppointmentDate(visit.appointment_at)&&!visit.attended_by&&!['COMPLETED','CANCELLED'].includes(visit.status), sheet: sheet.rows[0] || null, history: history.rows, revisions: revisions.rows, documents:documents.rows,prescriptions:prescriptions.rows });
   } catch (error) { next(error); }
 });
 
@@ -58,7 +58,7 @@ router.put('/appointments/:id/case-history', async (req, res, next) => {
     await client.query('BEGIN');
     const appointment = await client.query("SELECT * FROM appointments WHERE id = $1 AND attended_by = $2 AND EXISTS (SELECT 1 FROM users WHERE id = $2 AND role = 'DOCTOR' AND status = 'ACTIVE') FOR UPDATE", [req.params.id, req.authUser.id]);
     if (!appointment.rowCount) { await client.query('ROLLBACK'); return res.status(404).json({ message: 'Appointment not found.' }); }
-    if (appointment.rows[0].status === 'CANCELLED') { await client.query('ROLLBACK'); return res.status(409).json({ message: 'Cancelled appointments cannot be edited.' }); }
+    if (['COMPLETED','CANCELLED'].includes(appointment.rows[0].status)) { await client.query('ROLLBACK'); return res.status(409).json({ message: 'Completed or cancelled consultations are read only. Book a new appointment for follow-up.' }); }
     const current = await client.query('SELECT * FROM case_sheets WHERE appointment_id = $1', [req.params.id]);
     if ((current.rows[0]?.version || 0) !== req.body.version) { await client.query('ROLLBACK'); return res.status(409).json({ message: 'Another session updated this case sheet. Reload the latest version before saving.' }); }
     const calculations = Clinical.calculations(data);

@@ -33,6 +33,25 @@ test('hospital booking without doctor, shared queue, concurrent attendance, clin
   assert.equal((await request('/api/doctor/appointments/'+created[0]+'/status',winner,'PATCH',{status:'COMPLETED'})).status,200);
   const patientList=await request('/api/patient/appointments','P');assert.equal(patientList.data.appointments.find(a=>a.id===created[0]).doctor_name,'Queue Test Doctor '+winner);
   const admin=await request('/api/admin/doctors','ADMIN');const doc=admin.data.doctors.find(d=>d.id===ids[winner]);assert.equal(Number(doc.attended_count),1);assert.equal(Number(doc.completed_count),1);
+  // Finalized history is readable by every doctor, but immutable even to its author.
+  assert.equal((await request(history,winner)).data.canEdit,false);
+  assert.equal((await request(history,loser)).data.sheet.data.complaint,'Recorded by attending doctor');
+  assert.equal((await request('/api/doctor/appointment-context?appointmentId='+created[0],winner)).data.appointment.canEdit,false);
+  assert.equal((await request(history,winner,'PUT',{version:1,data:{complaint:'Change finalized history'}})).status,409);
+  assert.equal((await request('/api/doctor/appointments/'+created[0]+'/notes',winner,'PATCH',{observations:'Change old notes',status:'IN_PROGRESS'})).status,404);
+  assert.equal((await request('/api/doctor/prescriptions',winner,'POST',{appointmentId:created[0],status:'FINAL',medications:[{name:'Change old prescription'}]})).status,409);
+  const photo=new FormData();photo.append('file',new Blob([new Uint8Array([255,216,255,217])],{type:'image/jpeg'}),'test.jpg');
+  assert.equal((await fetch(base+'/api/doctor/appointments/'+created[0]+'/prescription-photo',{method:'POST',headers:{'x-test-user':winner},body:photo})).status,409);
+  await pool.query("UPDATE appointments SET appointment_at=now()-interval '1 day' WHERE id=$1",[created[0]]);
+  assert.equal((await request('/api/patient/booking/reason','P','POST',{service:'Gynecology',reason:'Follow-up review',consultationType:'FOLLOW_UP',previousAppointmentId:created[0]})).status,200);
+  const followUp=await request('/api/patient/booking/confirm','P','POST',{date:'2031-03-13',time:'09:00 AM',medicalConsent:true,accuracyConsent:true,declarationName:'Queue Test Patient P'});assert.equal(followUp.status,201,JSON.stringify(followUp.data));
+  const followId=followUp.data.appointment.id;created.push(followId);assert.notEqual(followId,created[0]);assert.equal(followUp.data.appointment.attended_by,null);assert.equal(followUp.data.appointment.metadata.previousAppointmentId,created[0]);
+  assert.equal((await request('/api/doctor/appointments/'+followId+'/attend',loser,'POST')).status,200);
+  const followHistory='/api/doctor/appointments/'+followId+'/case-history',newView=await request(followHistory,loser);
+  assert.equal(newView.data.canEdit,true);assert.equal(newView.data.sheet,null);assert.equal(newView.data.history.find(a=>a.id===created[0]).data.complaint,'Recorded by attending doctor');
+  assert.equal((await request(followHistory,loser,'PUT',{version:0,data:{complaint:'New follow-up findings'}})).status,200);
+  assert.equal((await request(followHistory,winner,'PUT',{version:1,data:{complaint:'Wrong attending doctor'}})).status,404);
+  const original=(await request(history,loser)).data;assert.equal(original.sheet.version,1);assert.equal(original.sheet.data.complaint,'Recorded by attending doctor');
   const dashboard=await request('/api/doctor/dashboard',loser);assert.equal(dashboard.status,200,JSON.stringify(dashboard.data));
   const notifications=await pool.query("SELECT user_id FROM notifications WHERE metadata->>'appointmentId'=$1 AND title='New hospital consultation'",[created[1]]);assert(notifications.rows.some(n=>n.user_id===ids.A));assert(notifications.rows.some(n=>n.user_id===ids.B));
   const {isPastAppointmentDate}=require('../server/appointment-date');

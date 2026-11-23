@@ -5,6 +5,7 @@ const fs = require('fs');
 const multer = require('multer');
 const { pool, isDbUnavailable } = require('./db');
 const { changeAppointment } = require('./appointment-changes');
+const {withEditableConsultation}=require('./clinical-access');
 
 const router = express.Router();
 const DEFAULT_SLOTS = generateSlots([
@@ -487,7 +488,7 @@ router.get('/appointment-context', async (req, res, next) => {
         serviceType: appointment.service_type,
         status: appointment.status,
         attendedName:(await pool.query('SELECT display_name FROM users WHERE id=$1',[appointment.attended_by])).rows[0]?.display_name || null,
-        attendedBy:appointment.attended_by,attendedAt:appointment.attended_at,canEdit:appointment.attended_by===doctor.id,canAttend:!isPastAppointmentDate(appointment.appointment_at)&&!appointment.attended_by&&!['COMPLETED','CANCELLED'].includes(appointment.status),
+        attendedBy:appointment.attended_by,attendedAt:appointment.attended_at,canEdit:appointment.attended_by===doctor.id&&!['COMPLETED','CANCELLED'].includes(appointment.status),canAttend:!isPastAppointmentDate(appointment.appointment_at)&&!appointment.attended_by&&!['COMPLETED','CANCELLED'].includes(appointment.status),
         notes: appointment.notes || {},
         metadata: {...(appointment.metadata || {}),virtualMeeting:appointment.attended_by===doctor.id?appointment.metadata?.virtualMeeting || null:null},
         virtualMeeting: appointment.attended_by===doctor.id?appointment.metadata?.virtualMeeting || null:null,
@@ -533,7 +534,7 @@ router.patch('/appointments/:id/notes', async (req, res, next) => {
               ELSE COALESCE(NULLIF($2, ''), status)
             END,
             updated_at = now()
-        WHERE id = $3 AND attended_by = $4
+        WHERE id = $3 AND attended_by = $4 AND status NOT IN ('COMPLETED','CANCELLED')
         RETURNING id, notes, status
       `,
       [JSON.stringify(notesPatch), status, req.params.id, doctor.id],
@@ -621,9 +622,10 @@ router.post('/appointments/:id/prescription-photo', prescriptionPhotoUpload.sing
   try {
     const doctor = await currentDoctor(req);
     if (!doctor) return res.status(404).json({ message: 'Doctor record not found in database.' });
+    const written=await withEditableConsultation(req.params.id,doctor.id,async client=>{
     if (!req.file) return res.status(400).json({ message: 'Choose a prescription photo to upload.' });
 
-    const appointment = await pool.query('SELECT id, patient_id FROM appointments WHERE id = $1 AND attended_by = $2 LIMIT 1', [req.params.id, doctor.id]);
+    const appointment = await client.query('SELECT id, patient_id FROM appointments WHERE id = $1 AND attended_by = $2 LIMIT 1', [req.params.id, doctor.id]);
     if (!appointment.rowCount) return res.status(404).json({ message: 'Appointment not found.' });
 
     const name = String(req.body.name || '').trim() || 'Written Prescription Photo';
@@ -634,7 +636,7 @@ router.post('/appointments/:id/prescription-photo', prescriptionPhotoUpload.sing
       size: req.file.size,
       base64: req.file.buffer.toString('base64'),
     };
-    const saved = await pool.query(
+    const saved = await client.query(
       `
         INSERT INTO medical_documents (patient_id, appointment_id, uploaded_by, document_type, name, document_date, file_name, file_path, mime_type, metadata)
         VALUES ($1, $2, $3, 'OLD_PRESCRIPTION', $4, COALESCE(NULLIF($5, '')::date, current_date), $6, NULL, $7, $8::jsonb)
@@ -651,7 +653,9 @@ router.post('/appointments/:id/prescription-photo', prescriptionPhotoUpload.sing
         JSON.stringify({ uploadedDuring: 'doctor_prescription_builder', appointmentId: appointment.rows[0].id, file: fileMetadata }),
       ],
     );
-    res.status(201).json({ document: saved.rows[0] });
+    return {document:saved.rows[0]};
+    });
+    if(!res.headersSent)return res.status(201).json(written);
   } catch (error) {
     if (isDbUnavailable(error)) return res.status(503).json({ message: 'PostgreSQL is not connected.', detail: error.code });
     if (error.status) return res.status(error.status).json({ message: error.message });
@@ -663,7 +667,8 @@ router.post('/prescriptions', async (req, res, next) => {
   try {
     const doctor = await currentDoctor(req);
     if (!doctor) return res.status(404).json({ message: 'Doctor record not found in database.' });
-    const appointment = await pool.query(
+    const written=await withEditableConsultation(String(req.body.appointmentId || '').trim(),doctor.id,async client=>{
+    const appointment = await client.query(
       `
         SELECT a.id, a.patient_id, a.appointment_at, a.service_type, a.status, a.notes, a.metadata AS appointment_metadata,
                p.display_name AS patient_name, p.phone AS patient_phone, p.email AS patient_email, p.profile AS patient_profile
@@ -714,13 +719,16 @@ router.post('/prescriptions', async (req, res, next) => {
         profile: doctor.profile || {},
       },
     };
-    const saved = await pool.query(
+    const saved = await client.query(
       'INSERT INTO prescriptions (appointment_id, doctor_id, patient_id, status, medications, instructions, metadata) VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7::jsonb) RETURNING id, appointment_id, doctor_id, patient_id, status, medications, instructions, metadata, created_at',
       [appointmentRow.id, doctor.id, appointmentRow.patient_id, prescriptionStatus, JSON.stringify(medications), JSON.stringify(instructions), JSON.stringify(metadata)],
     );
-    res.status(201).json({ prescription: saved.rows[0] });
+    return {prescription:saved.rows[0]};
+    });
+    if(!res.headersSent)return res.status(201).json(written);
   } catch (error) {
     if (isDbUnavailable(error)) return res.status(503).json({ message: 'PostgreSQL is not connected.', detail: error.code });
+    if(error.status)return res.status(error.status).json({message:error.message});
     next(error);
   }
 });

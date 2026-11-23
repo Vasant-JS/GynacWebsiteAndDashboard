@@ -48,7 +48,7 @@ test('database-backed case history, booking, contact and access controls', async
       ($3, 'PATIENT', 'Clinical Test Patient', '{"age":30}', '{"test":true}'),
       ($4, 'PATIENT', 'Clinical Test Other Patient', '{}', '{"test":true}'),
       ($5, 'ADMIN', 'Clinical Test Admin', '{}', '{"test":true}')`, [ids.doctor, ids.outsider, ids.patient, ids.otherPatient, ids.admin]);
-    await pool.query("INSERT INTO appointments (id, doctor_id, patient_id, appointment_at, service_type, status) VALUES ($1, $2, $3, '2026-09-01T09:00:00+05:30', 'Gynecology', 'COMPLETED')", [ids.appointment, ids.doctor, ids.patient]);
+    await pool.query("INSERT INTO appointments (id, doctor_id, patient_id, appointment_at, service_type, status) VALUES ($1, $2, $3, '2026-09-01T09:00:00+05:30', 'Gynecology', 'IN_PROGRESS')", [ids.appointment, ids.doctor, ids.patient]);
     await pool.query('UPDATE appointments SET attended_by=doctor_id,attended_at=now() WHERE id=$1',[ids.appointment]);
     const app = express(); app.use(express.json());
     // Identity injection exists only in this disposable test server, never in the application.
@@ -120,6 +120,8 @@ test('database-backed case history, booking, contact and access controls', async
     const pdfResponse=await fetch(base+'/api/doctor/appointments/'+ids.appointment+'/prescription-photo',{method:'POST',headers:{'x-test-role':'DOCTOR'},body:pdfForm});
     assert.equal(pdfResponse.status,201);
     assert.ok((await request(caseUrl)).data.documents.some(doc=>doc.file_name==='test-prescription.pdf'));
+    assert.equal((await request('/api/doctor/appointments/'+ids.appointment+'/status','DOCTOR','PATCH',{status:'COMPLETED'})).status,200);
+    assert.equal((await request(caseUrl)).data.canEdit,false);
     const patients = await request('/api/doctor/patients/search?q=Clinical');
     assert.equal((await request('/api/doctor/profile','PATIENT','PATCH',{experienceYears:10,languages:['English']})).status,401);
     assert.equal((await request('/api/doctor/profile','DOCTOR','PATCH',{experienceYears:-1,languages:['English']})).status,400);

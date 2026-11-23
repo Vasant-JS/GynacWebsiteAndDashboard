@@ -83,7 +83,7 @@ The current booking flow confirms appointments without collecting online payment
 
 The doctor dashboard uses the supplied roster design with the shared hospital booking queue, date navigation, Past / Today / Upcoming filters, real seven-day booking counts, patient search and a printable run-sheet. Dates and counts use India Standard Time.
 
-`/doctor/case-history.html?appointmentId=...` provides the complete clinical history, seven case-sheet groups, report access, visit timeline, explicit editing and saved revision history. Cancelled visits are read only. The existing appointment-details page remains available, with links to the new case sheet and prescription workspace.
+`/doctor/case-history.html?appointmentId=...` provides the complete clinical history, seven case-sheet groups, report access, visit timeline, explicit editing and saved revision history. Only the attending doctor may edit an active consultation. Completed and cancelled visits are read only for every doctor. Appointment Details opens the case-sheet editor and links to the prescription workspace.
 
 `/doctor/prescription.html?appointmentId=...` provides structured medicines, investigation/imaging/dietary advice, saved drafts and prescriptions, prescription scan uploads (JPG, PNG, WebP or PDF up to 8 MB) and printable saved records. With no appointment selected, choose a hospital consultation first. Pharmacy transmission, automated allergy checking and digital signatures are not implemented; the workspace does not claim those services.
 
@@ -96,3 +96,5 @@ A doctor explicitly clicks Attend to claim a consultation. A row lock records at
 Startup adds attendance columns and backfills linked doctors only for historical IN_PROGRESS / COMPLETED records, marking attendanceSource as legacy_status. Scheduled legacy bookings are not treated as attended; their former booked doctor is preserved in metadata if another doctor attends. Explicit attendance timestamps are never overwritten. The hospital booking fee is HOSPITAL_CONSULTATION_FEE (default INR 800), independent of a doctor's reference fee. Razorpay and demo checkout also create unassigned hospital bookings. Existing Calendar events/links remain valid; new events are booked with the hospital team.
 
 Run node --test scripts/test-shared-queue.js for booking, concurrent claims, clinical ownership, shared visibility and admin counts. Existing clinical, payment, Calendar and checkout tests cover the revised flow.
+
+Follow-ups create a separate appointment linked by previousAppointmentId. Any active doctor can view the patient’s earlier visits, reports, prescriptions, and saved case sheets, irrespective of the previous attending doctor. Previous visits appear as read-only history; clinical writes and prescription uploads to finalized visits are rejected by the API. A new attending doctor records new findings on the follow-up appointment.
