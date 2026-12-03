@@ -1,4 +1,5 @@
 (function(){
+  const caseId=id=>'SC-'+String(id||'').replaceAll('-','').slice(0,12).toUpperCase();
   const U=window.AdminUI,{esc,icon,outlet}=U;
   const money=(value,currency='INR')=>new Intl.NumberFormat('en-IN',{style:'currency',currency}).format(Number(value||0));
   const date=value=>value?new Intl.DateTimeFormat('en-IN',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kolkata'}).format(new Date(value)):'—';
@@ -33,7 +34,7 @@
   }
   async function patients(signal){
     const q=new URLSearchParams(location.search).get('q')||'',data=await api('/api/admin/patients?q='+encodeURIComponent(q),{},signal);if(signal.aborted)return;
-    outlet.innerHTML=stats([stat('Hospital patients',data.stats.total_patients,'group','Registered patient records'),stat('New this week',data.stats.new_this_week,'person_add','Registered in the last 7 days'),stat('Matching records',data.patients.length,'folder_shared','Latest 100 matching patients')])+card('Patient directory',`<form id="admin-patient-search" class="admin-filter-row"><label>Search patients<input class="admin-input" name="q" placeholder="Patient name, mobile, or email" value="${esc(q)}"></label><button class="admin-button" type="submit">${icon('search')}Search</button><a class="admin-button admin-button--light" href="/admin/patients.html">Clear</a></form>${table(['Patient','Mobile','Email','Current concern','Registered (IST)'],data.patients.map(p=>`<tr><td><strong>${esc(p.display_name)}</strong><small>SC-${esc(p.id)}</small></td><td>${esc(p.phone||'—')}</td><td>${esc(p.email||'—')}</td><td>${esc(p.profile?.currentConcern||'Not recorded')}</td><td>${date(p.created_at)}</td></tr>`))}`);
+    outlet.innerHTML=stats([stat('Hospital patients',data.stats.total_patients,'group','Registered patient records'),stat('New this week',data.stats.new_this_week,'person_add','Registered in the last 7 days'),stat('Matching records',data.patients.length,'folder_shared','Latest 100 matching patients')])+card('Patient directory',`<form id="admin-patient-search" class="admin-filter-row"><label>Search patients<input class="admin-input" name="q" placeholder="Patient name, mobile, or email" value="${esc(q)}"></label><button class="admin-button" type="submit">${icon('search')}Search</button><a class="admin-button admin-button--light" href="/admin/patients.html">Clear</a></form>${table(['Patient','Mobile','Email','Current concern','Registered (IST)'],data.patients.map(p=>`<tr><td><strong>${esc(p.display_name)}</strong><small>${esc(caseId(p.id))}</small></td><td>${esc(p.phone||'—')}</td><td>${esc(p.email||'—')}</td><td>${esc(p.profile?.currentConcern||'Not recorded')}</td><td>${date(p.created_at)}</td></tr>`))}`);
     document.getElementById('admin-patient-search').onsubmit=event=>{event.preventDefault();U.navigate('/admin/patients.html?q='+encodeURIComponent(new FormData(event.target).get('q')));};
   }
   async function revenue(signal){

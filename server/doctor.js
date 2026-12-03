@@ -178,7 +178,7 @@ router.get('/payments', async (req, res, next) => {
     if ((paymentStart&&!Clinical.dateValue(paymentStart))||(paymentEnd&&!Clinical.dateValue(paymentEnd))||(paymentStart&&paymentEnd&&paymentStart>paymentEnd)) return res.status(400).json({message:'Choose a valid transaction date range.'});
     if(paymentStart)add("p.created_at >= (?::date::timestamp AT TIME ZONE 'Asia/Kolkata')",paymentStart);
     if(paymentEnd)add("p.created_at < ((?::date + 1)::timestamp AT TIME ZONE 'Asia/Kolkata')",paymentEnd);
-    if(text('search'))add("(concat_ws(' ',u.display_name,u.phone,concat('SC-',u.id::text),a.id::text,p.id::text,p.metadata->>'reference',p.metadata->>'razorpayPaymentId',p.metadata->>'razorpayOrderId') ILIKE ?)",'%'+text('search').slice(0,200)+'%');
+    if(text('search'))add("(concat_ws(' ',u.display_name,u.phone,concat('SC-',u.id::text),concat('SC-',upper(substr(replace(u.id::text,'-',''),1,12))),a.id::text,p.id::text,p.metadata->>'reference',p.metadata->>'razorpayPaymentId',p.metadata->>'razorpayOrderId') ILIKE ?)",'%'+text('search').slice(0,200)+'%');
     if(text('patientSearch'))add("concat_ws(' ',u.display_name,u.phone) ILIKE ?",'%'+text('patientSearch').slice(0,200)+'%');
     for(const [key,column] of [['service','a.service_type'],['bookingStatus','a.status'],['currency','p.currency'],['gateway',"COALESCE(p.metadata->>'gateway','Unspecified')"]])if(text(key))add(column+' = ?',text(key));
     if(text('attendedBy')){if(text('attendedBy')==='unattended')extra+=' AND a.attended_by IS NULL';else {if(!/^[0-9a-f-]{36}$/i.test(text('attendedBy')))return res.status(400).json({message:'Invalid attending doctor.'});add('a.attended_by = ?::uuid',text('attendedBy'));}}
@@ -336,7 +336,7 @@ router.get('/appointments-directory', async (req,res,next)=>{
     if((start&&!Clinical.dateValue(start))||(end&&!Clinical.dateValue(end))||(start&&end&&start>end))return res.status(400).json({message:'Choose a valid date range.'});
     const params=[doctor.id,search,selectedDoctor || null,service,status,start || null,end || null];
     const localDate="(a.appointment_at AT TIME ZONE 'Asia/Kolkata')::date",today="(now() AT TIME ZONE 'Asia/Kolkata')::date";
-    const filters=`($2='' OR p.display_name ILIKE '%'||$2||'%' OR p.phone ILIKE '%'||$2||'%' OR ('SC-'||p.id::text) ILIKE '%'||$2||'%') AND ($3::uuid IS NULL OR a.attended_by=$3::uuid) AND ($4='' OR a.service_type=$4) AND ($5='' OR a.status=$5) AND ($6::date IS NULL OR ${localDate}>=$6::date) AND ($7::date IS NULL OR ${localDate}<=$7::date)`;
+    const filters=`($2='' OR p.display_name ILIKE '%'||$2||'%' OR p.phone ILIKE '%'||$2||'%' OR ('SC-'||p.id::text) ILIKE '%'||$2||'%' OR ('SC-'||upper(substr(replace(p.id::text,'-',''),1,12))) ILIKE '%'||$2||'%') AND ($3::uuid IS NULL OR a.attended_by=$3::uuid) AND ($4='' OR a.service_type=$4) AND ($5='' OR a.status=$5) AND ($6::date IS NULL OR ${localDate}>=$6::date) AND ($7::date IS NULL OR ${localDate}<=$7::date)`;
     const join='FROM appointments a JOIN users p ON p.id=a.patient_id LEFT JOIN users d ON d.id=a.attended_by';
     const scopeFilter=scope==='upcoming'?`${localDate}>=${today}`:`${localDate}<${today}`;
     const [counts,records,doctors,services]=await Promise.all([

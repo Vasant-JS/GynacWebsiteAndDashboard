@@ -1,4 +1,5 @@
 (function () {
+  const caseId=id=>'SC-'+String(id||'').replaceAll('-','').slice(0,12).toUpperCase();
   const form = document.getElementById('patient-register-form');
   const message = document.getElementById('patient-register-message');
   const mobileInput = form?.elements.mobile;
@@ -70,7 +71,7 @@
       const data = await response.json();
       if (!response.ok) throw new Error(data.message || 'Could not register patient.');
       showMessage(data.message || 'Registration completed.');
-      message.textContent = 'Registration completed. Your Case ID: SC-' + data.patient.id;
+      message.textContent = 'Registration completed. Your Case ID: ' + caseId(data.patient.id);
       const loginLink = document.createElement('a'); loginLink.href = bookingDestination ? loginUrl : (data.redirectTo || '/patient/login.html?registered=1'); loginLink.className = 'block mt-4 font-bold underline'; loginLink.textContent = 'Continue to Login'; message.after(loginLink);
       form.querySelector('button[type="submit"]').disabled = true;
     } catch (error) {

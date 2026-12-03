@@ -1,4 +1,5 @@
 (function () {
+  const caseId=id=>'SC-'+String(id||'').replaceAll('-','').slice(0,12).toUpperCase();
   const $ = (id) => document.getElementById(id);
   const escapeHtml = (value) => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
   const dateFormat = (value, options) => value ? new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', ...options }).format(new Date(value)) : '—';
@@ -14,7 +15,7 @@
     const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', hour12: false }).format(new Date()));
     const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
     setText('patient-title', `${greeting}, ${patient.name || 'Patient'}`);
-    setText('patient-case-id', patient.id ? `Case ID: SC-${patient.id}` : 'Patient record');
+    setText('patient-case-id', patient.id ? `Case ID: ${caseId(patient.id)}` : 'Patient record');
     setOptional('patient-location', patient.profile?.city ? `${patient.profile.city}${patient.profile.country ? `, ${patient.profile.country}` : ''}` : patient.profile?.permanentAddress || '');
     setOptional('patient-blood-group', patient.profile?.bloodGroup ? `Blood group: ${patient.profile.bloodGroup}` : '');
     window.PatientShell?.setPatient(patient);

@@ -1,4 +1,5 @@
 (function () {
+  const caseId=id=>'SC-'+String(id||'').replaceAll('-','').slice(0,12).toUpperCase();
   let patient = null;
   let navigationId = 0;
   let activeRequest = null;
@@ -24,7 +25,7 @@
   function updatePatient() {
     if (!patient) return;
     document.querySelectorAll('[data-patient-name]').forEach((node) => { node.textContent = patient.name || patient.display_name || patient.displayName || 'Patient'; });
-    document.querySelectorAll('[data-patient-id]').forEach((node) => { node.textContent = patient.id ? `Case ID: SC-${patient.id}` : 'Patient portal'; });
+    document.querySelectorAll('[data-patient-id]').forEach((node) => { node.textContent = patient.id ? `Case ID: ${caseId(patient.id)}` : 'Patient portal'; });
   }
 
   async function mount(selector, path) {

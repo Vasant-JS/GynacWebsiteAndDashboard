@@ -41,7 +41,7 @@ router.get('/appointments/:id/case-history', async (req, res, next) => {
       pool.query('SELECT id,appointment_id,doctor_id,status,medications,instructions,created_at FROM prescriptions WHERE patient_id=$1 ORDER BY created_at DESC',[visit.patient_id]),
     ]);
     const revisions = sheet.rowCount ? await pool.query('SELECT r.version, r.created_at, r.data, r.calculations, d.display_name AS doctor_name FROM case_sheet_revisions r JOIN users d ON d.id = r.doctor_id WHERE r.case_sheet_id = $1 ORDER BY r.version DESC', [sheet.rows[0].id]) : { rows: [] };
-    res.json({ appointment: visit, caseId: 'SC-' + visit.patient_id, canEdit:visit.attended_by===req.authUser.id && !['COMPLETED','CANCELLED'].includes(visit.status),canAttend:!isPastAppointmentDate(visit.appointment_at)&&!visit.attended_by&&!['COMPLETED','CANCELLED'].includes(visit.status), sheet: sheet.rows[0] || null, history: history.rows, revisions: revisions.rows, documents:documents.rows,prescriptions:prescriptions.rows });
+    res.json({ appointment: visit, caseId: 'SC-' + String(visit.patient_id).replaceAll('-','').slice(0,12).toUpperCase(), canEdit:visit.attended_by===req.authUser.id && !['COMPLETED','CANCELLED'].includes(visit.status),canAttend:!isPastAppointmentDate(visit.appointment_at)&&!visit.attended_by&&!['COMPLETED','CANCELLED'].includes(visit.status), sheet: sheet.rows[0] || null, history: history.rows, revisions: revisions.rows, documents:documents.rows,prescriptions:prescriptions.rows });
   } catch (error) { next(error); }
 });
 
