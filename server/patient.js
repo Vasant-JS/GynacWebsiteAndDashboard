@@ -234,7 +234,7 @@ router.get('/dashboard', async (req, res, next) => {
         `
           SELECT id, document_type, name, document_date::text AS document_date, file_name, status, created_at
           FROM medical_documents
-          WHERE patient_id = $1
+          WHERE patient_id = $1 AND status <> 'DELETED'
           ORDER BY COALESCE(document_date, created_at::date) DESC, created_at DESC
           LIMIT 8
         `,
@@ -420,7 +420,7 @@ router.get('/reports', async (req, res, next) => {
     if (!patient) return res.status(404).json({ message: 'Patient record not found in database.' });
     const [reports, prescriptions] = await Promise.all([
       pool.query(
-        'SELECT id, document_type, name, document_date::text AS document_date, file_name, status, created_at FROM medical_documents WHERE patient_id = $1 ORDER BY COALESCE(document_date, created_at::date) DESC, created_at DESC',
+        "SELECT id, uploaded_by = $1 AS can_delete, document_type, name, document_date::text AS document_date, file_name, status, created_at FROM medical_documents WHERE patient_id = $1 AND status <> 'DELETED' ORDER BY COALESCE(document_date, created_at::date) DESC, created_at DESC",
         [patient.id],
       ),
       pool.query('SELECT * FROM prescriptions WHERE patient_id = $1 ORDER BY created_at DESC', [patient.id]),
@@ -477,18 +477,19 @@ router.post('/documents', upload.single('file'), async (req, res, next) => {
   }
 });
 
-router.get('/documents/:id/download', async (req, res, next) => {
+router.get(['/documents/:id/download', '/documents/:id/view'], async (req, res, next) => {
   try {
     const patient = await getPatient(req);
     if (!patient) return res.status(404).json({ message: 'Patient record not found in database.' });
-    const result = await pool.query('SELECT file_path, file_name, mime_type, metadata FROM medical_documents WHERE id = $1 AND patient_id = $2 LIMIT 1', [req.params.id, patient.id]);
+    const result = await pool.query("SELECT file_path, file_name, mime_type, metadata FROM medical_documents WHERE id = $1 AND patient_id = $2 AND status <> 'DELETED' LIMIT 1", [req.params.id, patient.id]);
     if (!result.rowCount) return res.status(404).json({ message: 'Document file not found.' });
     const document = result.rows[0];
     const dbFile = document.metadata?.file;
+    const inline = req.path.endsWith('/view');
     if (dbFile?.base64) {
       const buffer = Buffer.from(dbFile.base64, 'base64');
       res.type(dbFile.mimeType || document.mime_type || 'application/octet-stream');
-      res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(dbFile.originalName || document.file_name || 'medical-document')}"`);
+      res.setHeader('Content-Disposition', `${inline ? 'inline' : 'attachment'}; filename="${encodeURIComponent(dbFile.originalName || document.file_name || 'medical-document')}"`);
       return res.send(buffer);
     }
     if (!document.file_path) return res.status(404).json({ message: 'Document file not found.' });
@@ -497,7 +498,28 @@ router.get('/documents/:id/download', async (req, res, next) => {
     const safeUploadDir = path.resolve(uploadDir);
     if (!absolutePath.startsWith(safeUploadDir) || !fs.existsSync(absolutePath)) return res.status(404).json({ message: 'Document file not found.' });
     res.type(document.mime_type || 'application/octet-stream');
-    res.download(absolutePath, document.file_name || filename);
+    if (inline) {
+      res.setHeader('Content-Disposition', `inline; filename="${encodeURIComponent(document.file_name || filename)}"`);
+      return res.sendFile(absolutePath);
+    }
+    return res.download(absolutePath, document.file_name || filename);
+  } catch (error) {
+    if (isDbUnavailable(error)) return res.status(503).json({ message: 'PostgreSQL is not connected.', detail: error.code });
+    next(error);
+  }
+});
+
+router.delete('/documents/:id', async (req, res, next) => {
+  try {
+    const patient = await getPatient(req);
+    if (!patient) return res.status(404).json({ message: 'Patient record not found in database.' });
+    const deleted = await pool.query(
+      "UPDATE medical_documents SET status = 'DELETED', file_path = NULL, metadata = (metadata - 'file') || jsonb_build_object('deletedAt', now(), 'deletedBy', $2::text), updated_at = now() WHERE id = $1 AND patient_id = $2 AND uploaded_by = $2 AND status <> 'DELETED' RETURNING id",
+      [req.params.id, patient.id],
+    );
+    if (!deleted.rowCount) return res.status(404).json({ message: 'Document not found.' });
+    if (req.session.booking?.documentIds) req.session.booking.documentIds = req.session.booking.documentIds.filter((id) => id !== req.params.id);
+    res.json({ deleted: true });
   } catch (error) {
     if (isDbUnavailable(error)) return res.status(503).json({ message: 'PostgreSQL is not connected.', detail: error.code });
     next(error);
@@ -721,7 +743,7 @@ router.patch('/booking/payment/:id/pay-and-book', async (req, res, next) => {
       ],
     );
     await client.query('UPDATE payments SET appointment_id = $1 WHERE id = $2', [appointment.rows[0].id, paid.rows[0].id]);
-    if (booking.documentIds?.length) await client.query('UPDATE medical_documents SET appointment_id = $1 WHERE id = ANY($2::uuid[]) AND patient_id = $3 AND appointment_id IS NULL', [appointment.rows[0].id, booking.documentIds, patient.id]);
+    if (booking.documentIds?.length) await client.query("UPDATE medical_documents SET appointment_id = $1 WHERE id = ANY($2::uuid[]) AND patient_id = $3 AND appointment_id IS NULL AND status <> 'DELETED'", [appointment.rows[0].id, booking.documentIds, patient.id]);
     await require('./attendance').notifyBooking(client,patient.id,appointment.rows[0].id,`${serviceType} on ${booking.date} at ${booking.time}`);
     await client.query('COMMIT');
     let meeting;
@@ -758,7 +780,7 @@ router.post('/booking/confirm', async (req, res, next) => {
       VALUES ($1, $2, $3::timestamptz, $4, 'SCHEDULED', 'Sumohan Hospital, Shivamogga', $5::jsonb, $6::jsonb, 15) RETURNING *`,
       [doctor.id, patient.id, appointmentAt, serviceType, JSON.stringify({ reason: booking.reason, otherReason: booking.otherReason || null }), JSON.stringify({ source: 'patient_booking_flow', ...bookingHistoryMetadata(booking, consent), paymentStatus: 'NOT_COLLECTED' })]);
     const appointment = saved.rows[0];
-    if (booking.documentIds?.length) await client.query('UPDATE medical_documents SET appointment_id = $1 WHERE id = ANY($2::uuid[]) AND patient_id = $3 AND appointment_id IS NULL', [appointment.id, booking.documentIds, patient.id]);
+    if (booking.documentIds?.length) await client.query("UPDATE medical_documents SET appointment_id = $1 WHERE id = ANY($2::uuid[]) AND patient_id = $3 AND appointment_id IS NULL AND status <> 'DELETED'", [appointment.id, booking.documentIds, patient.id]);
     await require('./attendance').notifyBooking(client,patient.id,appointment.id,`${serviceType} on ${booking.date} at ${booking.time}`);
     await client.query('COMMIT');
     let meeting;

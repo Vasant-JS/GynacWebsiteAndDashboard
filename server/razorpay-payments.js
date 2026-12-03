@@ -43,7 +43,7 @@ async function finalize(paymentId,providerPaymentId) {
         JSON.stringify({source:'razorpay_booking',fee:Number(row.amount),paymentId:row.id,...bookingHistoryMetadata(booking,booking.consent)}),
       ]);
       appointmentId=appointment.rows[0].id;created=true;
-      if(booking.documentIds?.length)await client.query('UPDATE medical_documents SET appointment_id=$1 WHERE id=ANY($2::uuid[]) AND patient_id=$3 AND appointment_id IS NULL',[appointmentId,booking.documentIds,patient.id]);
+      if(booking.documentIds?.length)await client.query("UPDATE medical_documents SET appointment_id=$1 WHERE id=ANY($2::uuid[]) AND patient_id=$3 AND appointment_id IS NULL AND status <> 'DELETED'",[appointmentId,booking.documentIds,patient.id]);
       await require('./attendance').notifyBooking(client,patient.id,appointmentId,`${booking.service} on ${booking.date} at ${booking.time}`);
     }
     const outcome=reviewReason?'REQUIRES_REVIEW':'BOOKED';

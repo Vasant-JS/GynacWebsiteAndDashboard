@@ -476,7 +476,7 @@ router.get('/appointment-context', async (req, res, next) => {
     const appointment = appointmentResult.rows[0];
     const [documents, prescriptions] = await Promise.all([
       pool.query(
-        'SELECT id, document_type, name, document_date::text AS document_date, file_name, file_path, status, metadata, created_at FROM medical_documents WHERE patient_id = $1 ORDER BY COALESCE(document_date, created_at::date) DESC, created_at DESC',
+        "SELECT id, appointment_id, uploaded_by, document_type, name, document_date::text AS document_date, file_name, file_path, status, metadata, created_at FROM medical_documents WHERE patient_id = $1 AND status <> 'DELETED' ORDER BY COALESCE(document_date, created_at::date) DESC, created_at DESC",
         [appointment.patient_id],
       ),
       pool.query('SELECT id, appointment_id,doctor_id,status, medications, instructions, metadata, created_at FROM prescriptions WHERE patient_id = $1 ORDER BY created_at DESC', [appointment.patient_id]),
@@ -555,7 +555,7 @@ router.get('/documents/:id/download', async (req, res, next) => {
       `
         SELECT md.file_path, md.file_name, md.mime_type, md.metadata
         FROM medical_documents md
-        WHERE md.id = $1 AND EXISTS (SELECT 1 FROM appointments a WHERE a.patient_id = md.patient_id AND $2::uuid IS NOT NULL)
+        WHERE md.id = $1 AND md.status <> 'DELETED' AND EXISTS (SELECT 1 FROM appointments a WHERE a.patient_id = md.patient_id AND $2::uuid IS NOT NULL)
         LIMIT 1
       `,
       [req.params.id, doctor.id],
@@ -590,7 +590,7 @@ router.get('/documents/:id/view', async (req, res, next) => {
       `
         SELECT md.file_path, md.file_name, md.mime_type, md.metadata
         FROM medical_documents md
-        WHERE md.id = $1 AND EXISTS (SELECT 1 FROM appointments a WHERE a.patient_id = md.patient_id AND $2::uuid IS NOT NULL)
+        WHERE md.id = $1 AND md.status <> 'DELETED' AND EXISTS (SELECT 1 FROM appointments a WHERE a.patient_id = md.patient_id AND $2::uuid IS NOT NULL)
         LIMIT 1
       `,
       [req.params.id, doctor.id],
@@ -612,6 +612,22 @@ router.get('/documents/:id/view', async (req, res, next) => {
     if (!absolutePath.startsWith(safeUploadDir) || !fs.existsSync(absolutePath)) return res.status(404).json({ message: 'Document file not found.' });
     res.type(document.mime_type || 'application/octet-stream');
     return res.sendFile(absolutePath);
+  } catch (error) {
+    if (isDbUnavailable(error)) return res.status(503).json({ message: 'PostgreSQL is not connected.', detail: error.code });
+    next(error);
+  }
+});
+
+router.delete('/documents/:id', async (req, res, next) => {
+  try {
+    const doctor = await currentDoctor(req);
+    if (!doctor) return res.status(404).json({ message: 'Doctor record not found in database.' });
+    const deleted = await pool.query(
+      "UPDATE medical_documents SET status = 'DELETED', file_path = NULL, metadata = (metadata - 'file') || jsonb_build_object('deletedAt', now(), 'deletedBy', $2::text), updated_at = now() WHERE id = $1 AND uploaded_by = $2 AND metadata->>'uploadedDuring' = 'doctor_prescription_builder' AND status <> 'DELETED' RETURNING id",
+      [req.params.id, doctor.id],
+    );
+    if (!deleted.rowCount) return res.status(404).json({ message: 'Uploaded prescription scan not found.' });
+    res.json({ deleted: true });
   } catch (error) {
     if (isDbUnavailable(error)) return res.status(503).json({ message: 'PostgreSQL is not connected.', detail: error.code });
     next(error);
@@ -640,7 +656,7 @@ router.post('/appointments/:id/prescription-photo', prescriptionPhotoUpload.sing
       `
         INSERT INTO medical_documents (patient_id, appointment_id, uploaded_by, document_type, name, document_date, file_name, file_path, mime_type, metadata)
         VALUES ($1, $2, $3, 'OLD_PRESCRIPTION', $4, COALESCE(NULLIF($5, '')::date, current_date), $6, NULL, $7, $8::jsonb)
-        RETURNING id, appointment_id, document_type, name, document_date::text AS document_date, file_name, status, metadata, created_at
+        RETURNING id, appointment_id, uploaded_by, document_type, name, document_date::text AS document_date, file_name, status, metadata, created_at
       `,
       [
         appointment.rows[0].patient_id,

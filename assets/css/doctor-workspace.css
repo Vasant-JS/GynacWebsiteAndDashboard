@@ -82,3 +82,11 @@ body.doctor-workspace{font-family:'Plus Jakarta Sans',sans-serif;color:#131b2e;b
 .dp-summary-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}.dp-summary-card{padding:20px;min-width:0}.dp-summary-card small{display:block;margin-top:8px;color:#64716e;font-size:10px}@media(max-width:1000px){.dp-summary-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:530px){.dp-summary-card{padding:14px}.dp-summary-card .text-xl{font-size:18px}}
 
 .dw-field--emphasis>span,.dw-field--emphasis>label{font-weight:800;color:#131b2e}
+
+.dw-med-cell{display:grid;gap:8px;min-width:150px}
+.dw-table [data-remove-med]{min-width:76px;min-height:44px;padding:10px 12px}
+.dw-rx-instructions{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:20px;align-items:start}
+.dw-rx-instructions label{align-content:start}
+.dw-rx-instructions textarea{width:100%;min-height:110px}
+.dw-rx-instructions input{width:100%}
+@media(max-width:700px){.dw-rx-instructions{grid-template-columns:minmax(0,1fr)}}

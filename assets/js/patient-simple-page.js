@@ -1,4 +1,5 @@
 (function () {
+  const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
   const target = document.getElementById('patient-page-content');
   const status = document.getElementById('patient-page-status');
   const mode = document.body.dataset.patientPage;
@@ -257,7 +258,7 @@
       return;
     }
     const reports = lastData.reports || [];
-    target.innerHTML = reports.length ? reports.map((report) => `<article class="aura-card aura-card--padded"><p class="text-sm font-bold text-[#b0004a]">${report.document_type === 'OLD_PRESCRIPTION' ? 'Uploaded Prescription' : 'Uploaded Report'}</p><h3 class="text-xl font-extrabold">${report.name}</h3><p class="text-[#5a4044]">${report.document_date || report.status || 'Uploaded'}${report.file_name ? ` - ${report.file_name}` : ''}</p>${report.file_name ? `<a class="mt-3 inline-flex rounded-lg border border-[#b0004a] px-4 py-2 font-bold text-[#b0004a]" href="/api/patient/documents/${report.id}/download">Download</a>` : ''}</article>`).join('') : '<p class="aura-card aura-card--padded text-[#5a4044]">No uploaded reports found in DB.</p>';
+    target.innerHTML = reports.length ? reports.map((report) => `<article class="aura-card aura-card--padded"><p class="text-sm font-bold text-[#b0004a]">${report.document_type === 'OLD_PRESCRIPTION' ? 'Uploaded Prescription' : 'Uploaded Report'}</p><h3 class="text-xl font-extrabold">${esc(report.name)}</h3><p class="text-[#5a4044]">${esc(report.document_date || report.status || 'Uploaded')}${report.file_name ? ` - ${esc(report.file_name)}` : ''}</p><div class="mt-3 flex flex-wrap gap-2">${report.file_name ? `<a class="inline-flex rounded-lg border border-[#b0004a] px-4 py-2 font-bold text-[#b0004a]" href="/api/patient/documents/${encodeURIComponent(report.id)}/view" target="_blank" rel="noopener">View</a>` : ''}${report.can_delete ? `<button class="rounded-lg border border-[#b0004a] px-4 py-2 font-bold text-[#b0004a]" type="button" data-delete-document="${esc(report.id)}">Delete</button>` : ''}</div></article>`).join('') : '<p class="aura-card aura-card--padded text-[#5a4044]">No uploaded reports found in DB.</p>';
   }
 
   tabButtons.forEach((button) => button.addEventListener('click', () => { currentDocumentTab = button.dataset.documentTab; renderDocumentTab(); }));
@@ -283,6 +284,21 @@
       await load();
     } catch (error) {
       uploadMessage.textContent = error.message;
+    }
+  });
+  target?.addEventListener('click', async (event) => {
+    const button = event.target.closest('[data-delete-document]');
+    if (!button || !confirm('Delete this uploaded document?')) return;
+    button.disabled = true;
+    try {
+      const response = await fetch('/api/patient/documents/' + encodeURIComponent(button.dataset.deleteDocument), { method: 'DELETE' });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.message || 'Could not delete document.');
+      if (uploadMessage) uploadMessage.textContent = 'Document deleted.';
+      await load();
+    } catch (error) {
+      if (uploadMessage) uploadMessage.textContent = error.message;
+      button.disabled = false;
     }
   });
 

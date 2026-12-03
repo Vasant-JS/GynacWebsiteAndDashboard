@@ -12,6 +12,11 @@
   const detailsForm = document.getElementById('details-form');
   const documentUploadForm = document.getElementById('booking-document-upload-form');
   const documentUploadMessage = document.getElementById('booking-document-upload-message');
+  const uploadedDocuments = document.createElement('div');
+  uploadedDocuments.className = 'mt-4 grid gap-3';
+  uploadedDocuments.setAttribute('aria-label', 'Uploaded reports for this consultation');
+  documentUploadForm?.after(uploadedDocuments);
+  const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
   let uploadingDocument = false;
   const recoveryKey = 'sumohanPendingRazorpay';
   let paymentConfig = {provider:'demo',ready:false};
@@ -71,6 +76,10 @@
   let selectedDate = null;
   let selectedSlot = null;
   let booking = {};
+  let bookingUploadedDocs = [];
+  function renderUploadedDocuments() {
+    uploadedDocuments.innerHTML = bookingUploadedDocs.map((doc) => `<article class="patient-card p-4"><strong>${esc(doc.name)}</strong><p>${esc(doc.file_name || 'Uploaded report')}</p><div class="mt-3 flex flex-wrap gap-2"><a class="patient-secondary-button" href="/api/patient/documents/${encodeURIComponent(doc.id)}/view" target="_blank" rel="noopener">View</a><button class="patient-secondary-button" type="button" data-delete-booking-document="${esc(doc.id)}">Delete</button></div></article>`).join('');
+  }
   let availabilityRows = [];
   let bookedRows = [];
   let defaultSlots = [];
@@ -208,6 +217,14 @@
   async function init() {
     paymentConfig=await paymentRequest('config');
     const bookingRes=await fetch('/api/patient/booking');const bookingData=await bookingRes.json();if(!bookingRes.ok)throw new Error(bookingData.message);booking=bookingData.booking || {};
+    if (booking.documentIds?.length) {
+      const reportsResponse = await fetch('/api/patient/reports');
+      if (reportsResponse.ok) {
+        const reports = await reportsResponse.json();
+        bookingUploadedDocs = (reports.reports || []).filter((doc) => booking.documentIds.includes(doc.id));
+        renderUploadedDocuments();
+      }
+    }
     selectedDate = booking.date && !isPastDate(booking.date) ? booking.date : null;
     selectedSlot = selectedDate && booking.time && !isPastOrCurrentSlot(selectedDate, booking.time) ? booking.time : null;
     const profileResponse = await fetch('/api/patient/profile');
@@ -282,12 +299,33 @@
       const data = await response.json();
       if (!response.ok) throw new Error(data.message || 'Upload failed.');
       documentUploadMessage.textContent = 'Document uploaded for doctor review.';
+      booking.documentIds = [...new Set([...(booking.documentIds || []), data.document.id])];
+      bookingUploadedDocs.unshift(data.document);
+      renderUploadedDocuments();
       documentUploadForm.reset();
     } catch (error) {
       documentUploadMessage.textContent = error.message;
     } finally {
       uploadingDocument = false;
       uploadButton.disabled = false;
+    }
+  });
+  uploadedDocuments.addEventListener('click', async (event) => {
+    const button = event.target.closest('[data-delete-booking-document]');
+    if (!button || !confirm('Delete this uploaded report?')) return;
+    button.disabled = true;
+    try {
+      const id = button.dataset.deleteBookingDocument;
+      const response = await fetch('/api/patient/documents/' + encodeURIComponent(id), { method: 'DELETE' });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.message || 'Could not delete report.');
+      booking.documentIds = (booking.documentIds || []).filter((item) => item !== id);
+      bookingUploadedDocs = bookingUploadedDocs.filter((item) => item.id !== id);
+      renderUploadedDocuments();
+      documentUploadMessage.textContent = 'Uploaded report deleted.';
+    } catch (error) {
+      documentUploadMessage.textContent = error.message;
+      button.disabled = false;
     }
   });
 

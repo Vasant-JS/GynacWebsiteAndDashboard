@@ -37,7 +37,7 @@ router.get('/appointments/:id/case-history', async (req, res, next) => {
         c.id AS case_sheet_id, c.data, c.calculations, c.version, c.updated_at
         FROM appointments a LEFT JOIN users d ON d.id = a.attended_by LEFT JOIN case_sheets c ON c.appointment_id = a.id
         WHERE a.patient_id = $1 AND a.status <> 'CANCELLED' ORDER BY a.appointment_at DESC`, [visit.patient_id]),
-      pool.query('SELECT id,appointment_id,document_type,name,document_date,file_name,mime_type,created_at FROM medical_documents WHERE patient_id=$1 ORDER BY created_at DESC',[visit.patient_id]),
+      pool.query("SELECT id,appointment_id,uploaded_by,document_type,name,document_date,file_name,mime_type,created_at FROM medical_documents WHERE patient_id=$1 AND status <> 'DELETED' ORDER BY created_at DESC",[visit.patient_id]),
       pool.query('SELECT id,appointment_id,doctor_id,status,medications,instructions,created_at FROM prescriptions WHERE patient_id=$1 ORDER BY created_at DESC',[visit.patient_id]),
     ]);
     const revisions = sheet.rowCount ? await pool.query('SELECT r.version, r.created_at, r.data, r.calculations, d.display_name AS doctor_name FROM case_sheet_revisions r JOIN users d ON d.id = r.doctor_id WHERE r.case_sheet_id = $1 ORDER BY r.version DESC', [sheet.rows[0].id]) : { rows: [] };
