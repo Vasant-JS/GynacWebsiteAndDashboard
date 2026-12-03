@@ -51,7 +51,7 @@ Homepage contact submissions now use the enquiry API and show a saved reference 
 
 Booking uploads are attached to the confirmed appointment in both confirmation flows, and confirmation waits for an in-progress upload. Google Calendar stores the event/calendar IDs with the appointment, polls pending conferences and refreshes pending links on join. Patient reschedules and patient/doctor cancellations synchronize with Calendar; failed synchronization leaves the booking unchanged and reports an error. Join routes check the signed-in patient/doctor and reject completed/cancelled appointments. Homepage support FAQs cover login/OTP, file uploads and Meet connectivity. Verify the provider adapter and database workflows with `node --test scripts/test-meeting.js scripts/test-clinical.js`. A live integration check on November 6 created, rescheduled and cancelled temporary events without attendees, and a Meet link reached the admission screen; an actual two-party call was not tested.
 
-Doctor Payments & Transactions is available at `/doctor/payments.html`. Records are scoped through the appointment's assigned doctor, with appointment date/status filters, currency totals, demo labels, and unpaid bookings. This is reporting over saved records; a live payment gateway is still pending. Verify access isolation and reporting with `node --test scripts/test-doctor-payments.js`.
+Payment history and transaction management are available only through the admin Revenue page at `/admin/revenue.html`. Doctor logins have no payment-history page or API. Patients can still see their own payment status and receipts.
 
 The retained progress checklist is `PROJECT-ALIGNMENT-AUDIT.md`.
 

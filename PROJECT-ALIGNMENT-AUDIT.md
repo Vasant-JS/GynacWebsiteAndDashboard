@@ -1,5 +1,9 @@
 # Sumohan Care project alignment audit
 
+## December 3 2026 payment access update
+
+Payment history and transaction management now belong to the admin Revenue page. The former doctor Payments & Transactions page, navigation link, and API were removed. The November 2026 notes below record the previous implementation for historical context.
+
 ## November 6 2026 payment reporting update
 
 Razorpay preparation is implemented behind a configuration gate: server orders, Checkout integration, signature/captured-payment verification, signed webhooks, duplicate protection, booking snapshot recovery and reconciliation flags. Admins can set confirmed doctor fees; gateway statuses cannot be changed through demo/manual payment endpoints. Local simulated tests pass. Real provider Checkout/webhook testing and production activation remain pending credentials. See `RAZORPAY-SETUP.md`.
@@ -10,7 +14,7 @@ Report attachment is verified for both booking confirmation paths, including pre
 
 Homepage doctor availability now queries the public doctor roster and date-specific database availability instead of showing static sample slots. Both booking confirmation paths now validate and persist declarations (including server timestamp), consultation type and prior consultation/hospital case reference. The active demo-payment path also associates booking uploads with the new appointment. Database checks cover blocked dates/custom times, booked-slot exclusion, consent rejection and persistence, follow-up ownership/linkage and new consultations without stale links. The payment gateway remains a demo.
 
-Doctor Payments & Transactions is now implemented at `/doctor/payments.html`, with desktop/mobile navigation, appointment date and payment status filters, pagination, transaction details and per-currency totals. The API restricts records to appointments assigned to the authenticated doctor. Bookings without payment records show Not collected, and existing demo transactions are labelled. Database tests verify doctor isolation, role access, date boundaries, status filtering and separate currencies. Live payment collection remains pending. The historical audit below describes the earlier implementation.
+In November 2026, Doctor Payments & Transactions was implemented at `/doctor/payments.html` with payment filters and totals. This was removed in the December 2026 payment access update above.
 
 Reviewed October 14, 2026 against all six pages of `Sumohan Care – Project Overview.pdf`.
 

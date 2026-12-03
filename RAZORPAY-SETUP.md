@@ -53,7 +53,7 @@ If confirmation is interrupted, use Check payment status or review Visits before
 Run:
 
 ```powershell
-node --test scripts/test-razorpay.js scripts/test-clinical.js scripts/test-doctor-payments.js scripts/test-meeting.js
+node --test scripts/test-razorpay.js scripts/test-clinical.js scripts/test-meeting.js
 ```
 
 The Razorpay tests use simulated provider responses and disposable database records. They cover configuration gates, server amounts, signatures, capture status, patient ownership, duplicate confirmation, webhook-only booking, late failure events, paid slot conflicts, refund reconciliation and protected admin statuses. No real Razorpay payment or provider Checkout has been tested. Test keys, a reachable webhook and provider end-to-end testing are still required before production activation.

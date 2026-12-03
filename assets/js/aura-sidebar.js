@@ -44,7 +44,6 @@
         ['Patient Registry', '/doctor/patients.html', 'group'],
         ['Consultations / Schedule', '/doctor/schedule.html', 'calendar_clock'],
         ['Prescriptions & Pharmacy', '/doctor/prescription.html', 'prescriptions'],
-        ['Payments & Transactions', '/doctor/payments.html', 'payments'],
       ],
       mobile: [
         ['Home', '/doctor/dashboard.html', 'dashboard'],
@@ -53,7 +52,6 @@
         ['Cases', '/doctor/patients.html?view=case-sheets', 'description'],
         ['Rx', '/doctor/prescription.html', 'prescriptions'],
         ['Slots', '/doctor/slots.html', 'event_available'],
-        ['Payments', '/doctor/payments.html', 'payments'],
       ],
     },
     admin: {
@@ -108,7 +106,6 @@
       '/doctor/patients.html',
       '/doctor/profile.html',
       '/doctor/slots.html',
-      '/doctor/payments.html',
       '/doctor/prescription.html',
       '/doctor/appointment-details.html',
       '/doctor/case-history.html',
@@ -128,7 +125,6 @@
     '/doctor/patients.html': [...doctorListDependencies, '/assets/js/doctor-patients.js'],
     '/doctor/profile.html': ['/assets/js/doctor-profile.js?v=20261106-profile'],
     '/doctor/slots.html': ['/assets/js/doctor-slots.js'],
-    '/doctor/payments.html': [...doctorListDependencies, '/assets/js/doctor-payments.js?v=20261106-razorpay'],
     '/doctor/appointment-details.html': ['/assets/js/doctor-appointment-details.js?v=20261106-calendar'],
     '/doctor/prescription.html': ['/assets/js/design-live.js'],
   };
