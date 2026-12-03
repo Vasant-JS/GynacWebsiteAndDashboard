@@ -252,12 +252,12 @@ router.post('/logout', (req, res) => {
     delete req.session.doctorUser;
     delete req.session.doctorLastSeen;
     if (req.session.user?.role === 'DOCTOR') delete req.session.user;
-    return res.json({ redirectTo: '/staff/login.html' });
+    return res.json({ redirectTo: '/doctor/login.html' });
   }
   if (role === 'ADMIN') {
     delete req.session.adminUser;
     if (req.session.user?.role === 'ADMIN') delete req.session.user;
-    return res.json({ redirectTo: '/staff/login.html' });
+    return res.json({ redirectTo: '/admin/login.html' });
   }
   req.session.destroy(() => res.json({ redirectTo: '/website/index.html' }));
 });

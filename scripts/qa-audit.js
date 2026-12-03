@@ -134,7 +134,7 @@ async function main() {
   let reportId;
 
   await test('Public pages load', async () => {
-    for (const path of ['/', '/patient/login.html', '/patient/register.html', '/staff/login.html', '/doctor/schedule.html']) {
+    for (const path of ['/', '/patient/login.html', '/patient/register.html', '/doctor/login.html', '/admin/login.html', '/staff/login.html', '/doctor/schedule.html']) {
       const response = await fetch(`${baseUrl}${path}`);
       assert(response.status === 200, `${path} returned ${response.status}`);
     }
@@ -357,7 +357,7 @@ async function runBrowserChecks(registeredMobile, appointmentId) {
   }, 'P1');
 
   await test('UI doctor login, schedule View opens appointment details', async () => {
-    await page.goto(`${baseUrl}/staff/login.html`, { waitUntil: 'networkidle' });
+    await page.goto(`${baseUrl}/doctor/login.html`, { waitUntil: 'networkidle' });
     await page.locator('#staff-email').fill('chloe.chen@aura.test');
     await page.locator('#staff-password').fill('chloe@123');
     await Promise.all([

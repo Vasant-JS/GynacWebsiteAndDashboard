@@ -26,7 +26,7 @@
     outlet.setAttribute('aria-busy','true');outlet.innerHTML='<p class="admin-loading" role="status">Loading '+esc(routes[key][0].toLowerCase())+'…</p>';
     const signal=controller.signal;window.scrollTo({top:0,behavior:'instant'});
     try{await window.AdminPages.render(key,signal);if(target.hash&&!signal.aborted){const section=document.getElementById(target.hash.slice(1));if(section?.tagName==='DETAILS')section.open=true;section?.scrollIntoView();}}
-    catch(error){if(!signal.aborted)outlet.innerHTML=`<section class="admin-card admin-empty"><span class="admin-icon">${icon('cloud_off')}</span><h2>Unable to load this page</h2><p>${esc(error.message)}</p><button class="admin-button" id="admin-retry">Try again</button>${error.status===401?'<a class="admin-button admin-button--light" href="/staff/login.html">Sign in</a>':''}</section>`;document.getElementById('admin-retry')?.addEventListener('click',()=>navigate(location.href,false));}
+    catch(error){if(!signal.aborted)outlet.innerHTML=`<section class="admin-card admin-empty"><span class="admin-icon">${icon('cloud_off')}</span><h2>Unable to load this page</h2><p>${esc(error.message)}</p><button class="admin-button" id="admin-retry">Try again</button>${error.status===401?'<a class="admin-button admin-button--light" href="/admin/login.html">Sign in</a>':''}</section>`;document.getElementById('admin-retry')?.addEventListener('click',()=>navigate(location.href,false));}
     finally{if(!signal.aborted)outlet.removeAttribute('aria-busy');}
     return true;
   }
@@ -37,7 +37,7 @@
   const toggle=document.getElementById('admin-account-toggle'),menu=document.getElementById('admin-account-menu');
   toggle.onclick=()=>{menu.hidden=!menu.hidden;toggle.setAttribute('aria-expanded',String(!menu.hidden));};
   document.addEventListener('click',event=>{if(!event.target.closest('.doctor-account')){menu.hidden=true;toggle.setAttribute('aria-expanded','false');}});
-  document.getElementById('admin-logout').onclick=async()=>{if(!canLeave())return;try{const response=await fetch('/api/auth/logout',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({role:'ADMIN'})});if(!response.ok)throw Error('Could not log out. Try again.');localStorage.removeItem('auraSessionUser_ADMIN');dirty=false;location.assign('/staff/login.html');}catch(error){alert(error.message);}};
+  document.getElementById('admin-logout').onclick=async()=>{if(!canLeave())return;try{const response=await fetch('/api/auth/logout',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({role:'ADMIN'})});if(!response.ok)throw Error('Could not log out. Try again.');localStorage.removeItem('auraSessionUser_ADMIN');dirty=false;location.assign('/admin/login.html');}catch(error){alert(error.message);}};
   fetch('/api/auth/me?role=ADMIN').then(r=>r.ok?r.json():null).then(data=>{if(data?.user)document.getElementById('admin-user-name').textContent=data.user.displayName||data.user.display_name||'Admin';}).catch(()=>{});
   window.AdminUI={esc,icon,outlet,navigate,get signal(){return controller.signal;},set busy(value){busy=value;},set dirty(value){dirty=value;}};
 })();

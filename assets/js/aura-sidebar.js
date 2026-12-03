@@ -641,7 +641,7 @@
       event.preventDefault();
       clearStoredUser();
       fetch('/api/auth/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ role: portal.toUpperCase() }) }).finally(() => {
-        window.location.href = portal === 'doctor' ? '/staff/login.html' : '/website/index.html';
+        window.location.href = portal === 'doctor' ? '/doctor/login.html' : '/website/index.html';
       });
       return;
     }
