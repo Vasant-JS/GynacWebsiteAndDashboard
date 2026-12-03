@@ -63,9 +63,9 @@
   }
 
   function emptyAppointmentsLabel(activeTab) {
-    if (activeTab === 'today') return 'No appointments today.';
-    if (activeTab === 'future') return 'No upcoming appointments.';
-    return 'No past appointments.';
+    if (activeTab === 'today') return 'No consultations today.';
+    if (activeTab === 'future') return 'No upcoming consultations.';
+    return 'No past consultations.';
   }
 
   function updateAppointmentStatus(id, status) {

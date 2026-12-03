@@ -67,7 +67,7 @@
         handler:async proof=>{submitted=true;sessionStorage.setItem(recoveryKey,JSON.stringify({paymentId:order.paymentId,proof}));
           try {setMessage('Verifying payment and confirming your appointment…');await finishGatewayResult(await paymentRequest(order.paymentId+'/verify',proof));resolve();}
           catch(error){reject(error);}},
-        modal:{ondismiss:()=>{if(!submitted){sessionStorage.removeItem(recoveryKey);reject(new Error('Checkout closed. Your appointment has not been confirmed. If money was debited, check Visits or contact the hospital before paying again.'));}}},
+        modal:{ondismiss:()=>{if(!submitted){sessionStorage.removeItem(recoveryKey);reject(new Error('Checkout closed. Your consultation has not been confirmed. If money was debited, check Consultations or contact the hospital before paying again.'));}}},
       });
       checkout.on('payment.failed',()=>setMessage('Payment attempt failed. You can retry in Checkout or close it.','error'));
       checkout.open();

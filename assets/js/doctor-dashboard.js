@@ -18,7 +18,7 @@
     const request = ++rosterRequest;
     const period = activeTab;
     syncTabs();
-    schedule.innerHTML = loadingMarkup('Loading appointments...');
+    schedule.innerHTML = loadingMarkup('Loading consultations...');
     try {
       const data = await api.dashboardRoster(period);
       if (request !== rosterRequest) return;

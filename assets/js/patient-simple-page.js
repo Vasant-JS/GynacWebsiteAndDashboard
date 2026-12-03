@@ -31,14 +31,14 @@
   async function load() {
     try {
       if (target) {
-        const label = mode === 'appointments' ? 'Loading appointments...' : mode === 'reports' ? 'Loading reports and prescriptions...' : 'Loading profile...';
+        const label = mode === 'appointments' ? 'Loading consultations...' : mode === 'reports' ? 'Loading reports and prescriptions...' : 'Loading profile...';
         target.innerHTML = loadingMarkup(label);
       }
       const endpoint = mode === 'appointments' ? '/api/patient/appointments' : mode === 'reports' ? '/api/patient/reports' : '/api/patient/profile';
       const response = await fetch(endpoint);
       const data = await response.json();
       if (!response.ok) throw new Error(data.message || 'Unable to load data.');
-      if (status) status.textContent = mode === 'appointments' ? 'Your appointment history' : 'Your care records';
+      if (status) status.textContent = mode === 'appointments' ? 'Your consultation history' : 'Your care records';
       if (mode === 'appointments') {
         appointments = data.appointments || [];
         renderAppointments();
@@ -72,7 +72,7 @@
       button.classList.toggle('text-[#5a4044]', !active);
     });
     const visible = appointments.filter((item) => (currentAppointmentTab === 'upcoming' ? isFutureAppointment(item) : !isFutureAppointment(item)));
-    target.innerHTML = visible.length ? visible.map(appointmentCard).join('') : `<p class="aura-card aura-card--padded text-[#5a4044]">No ${currentAppointmentTab === 'upcoming' ? 'upcoming' : 'past'} appointments found.</p>`;
+    target.innerHTML = visible.length ? visible.map(appointmentCard).join('') : `<p class="aura-card aura-card--padded text-[#5a4044]">No ${currentAppointmentTab === 'upcoming' ? 'upcoming' : 'past'} consultations found.</p>`;
     wireAppointmentActions();
   }
 
@@ -96,7 +96,7 @@
             <p class="text-[#5a4044]">${item.doctor_name ? 'Attended by '+item.doctor_name : 'Not yet attended'} - ${item.location || '-'}</p>
             <p class="mt-3 inline-block rounded-full bg-[#edecff] px-3 py-1 text-sm font-bold">${item.status.replaceAll('_', ' ')}</p>
             ${meetLink ? isClosed
-              ? `<button class="mt-3 inline-block cursor-not-allowed rounded-full border border-[#8e9b9a] px-4 py-2 text-sm font-bold text-[#6b7776] opacity-60" type="button" disabled title="Google Meet is unavailable for ${item.status.toLowerCase()} appointments">Join Google Meet</button>`
+              ? `<button class="mt-3 inline-block cursor-not-allowed rounded-full border border-[#8e9b9a] px-4 py-2 text-sm font-bold text-[#6b7776] opacity-60" type="button" disabled title="Google Meet is unavailable for ${item.status.toLowerCase()} consultations">Join Google Meet</button>`
               : `<a class="mt-3 inline-block rounded-full border border-[#006a62] px-4 py-2 text-sm font-bold text-[#006a62]" href="${meetLink}" target="_blank" rel="noopener noreferrer">Join Google Meet</a>` : ''}
             ${item.metadata?.virtualMeeting?.mode === 'not_configured' ? '<p class="mt-3 text-sm text-[#5a4044]">Google Meet link will appear here after Calendar is configured.</p>' : ''}
             <p class="mt-2 text-sm font-bold text-[#006a62]">${paymentLabel}</p>
