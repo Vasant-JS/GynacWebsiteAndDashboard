@@ -84,6 +84,15 @@
   };
 
   const config = configs[portal];
+  function navigationFor(currentPath, mobile = false) {
+    const pathname = new URL(currentPath, window.location.origin).pathname;
+    if (portal === 'doctor' && ['/doctor/case-history.html', '/doctor/appointment-details.html'].includes(pathname)) {
+      return mobile
+        ? [['Home', '/doctor/dashboard.html', 'dashboard'], ['Patients', '/doctor/patients.html?view=case-sheets', 'groups'], ['Schedule', '/doctor/schedule.html', 'calendar_today']]
+        : [['Dashboard', '/doctor/dashboard.html', 'grid_view'], ['Patient Registry', '/doctor/patients.html?view=case-sheets', 'group'], ['Consultation Schedule', '/doctor/schedule.html', 'calendar_clock']];
+    }
+    return mobile ? config.mobile : config.nav;
+  }
   const sessionKey = `auraSessionUser_${portal.toUpperCase()}`;
   const routeSets = {
     patient: new Set([
@@ -163,7 +172,7 @@
         <p class="aura-sidebar__meta">${config.meta}</p>
       </div>
     </div>
-    <nav class="aura-nav">${navLinks(config.nav)}</nav>
+    <nav class="aura-nav">${navLinks(navigationFor(window.location.pathname + window.location.search))}</nav>
     <div class="aura-sidebar__action">
       ${config.actionType === 'logout' ? `
       <button type="button" data-aura-logout>
@@ -211,7 +220,7 @@
   document.querySelectorAll('.aura-mobile-nav, nav[class*="bottom-0"][class*="fixed"]').forEach((node) => node.remove());
   const mobileNav = document.createElement('nav');
   mobileNav.className = 'aura-mobile-nav';
-  mobileNav.innerHTML = navLinks(config.mobile);
+  mobileNav.innerHTML = navLinks(navigationFor(window.location.pathname + window.location.search, true));
   document.body.appendChild(mobileNav);
 
   let navigationToken = 0;
@@ -240,7 +249,7 @@
     const reusableSidebar = await fetchFragment('/doctor/sidebar.html');
     if (!reusableSidebar?.matches('.aura-sidebar')) return;
     const nav = reusableSidebar.querySelector('.aura-nav');
-    if (nav) nav.innerHTML = navLinks(config.nav);
+    if (nav) nav.innerHTML = navLinks(navigationFor(window.location.pathname + window.location.search));
     const currentSidebar = document.querySelector('.aura-sidebar');
     if (currentSidebar) currentSidebar.replaceWith(reusableSidebar);
     applySessionPerson(readStoredUser());
@@ -316,6 +325,12 @@
   }
 
   function setActiveLinks(currentPath = `${window.location.pathname}${window.location.search}`) {
+    if (portal === 'doctor') {
+      const nav = document.querySelector('.aura-sidebar .aura-nav');
+      if (nav) nav.innerHTML = navLinks(navigationFor(currentPath));
+      const mobile = document.querySelector('.aura-mobile-nav');
+      if (mobile) mobile.innerHTML = navLinks(navigationFor(currentPath, true));
+    }
     document.querySelectorAll('.aura-nav a, .aura-mobile-nav a').forEach((link) => {
       const active = isActive(link.getAttribute('href'), currentPath);
       link.toggleAttribute('aria-current', active);
