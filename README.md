@@ -53,6 +53,8 @@ Booking uploads are attached to the confirmed appointment in both confirmation f
 
 Payment history and transaction management are available only through the admin Revenue page at `/admin/revenue.html`. Doctor logins have no payment-history page or API. Patients can still see their own payment status and receipts.
 
+Sessions use a rolling 14-day cookie by default (`SESSION_MAX_AGE_MS` can override it). Doctor access also has a rolling 60-minute inactivity limit (`DOCTOR_IDLE_TIMEOUT_MS` can override it). Patient and admin sessions use the shared cookie duration.
+
 The retained progress checklist is `PROJECT-ALIGNMENT-AUDIT.md`.
 
 Doctors can open a consultation from Patients (including Past Consultations) or patient search to create a structured clinical case sheet. Seven clinical groups include obstetric and menstrual history, child records, measurements, diagnosis and treatment. EDD/gestation and BMI are calculated from entered data. Saves retain revisions and reject stale edits from another session. Print opens a text-based case-sheet view so long notes are not clipped by form controls.

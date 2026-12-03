@@ -14,6 +14,7 @@ const { publicRouter, ensurePublicSchema } = require('./server/public');
 const { requireRole } = require('./server/access');
 const { meetingRouter } = require('./server/meeting-routes');
 const { webhookHandler } = require('./server/razorpay-payments');
+const { sessionMaxAgeMs } = require('./server/session-policy');
 
 const app = express();
 const port = Number(process.env.PORT || 5177);
@@ -26,7 +27,6 @@ app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true }));
 
 const usePgSession = process.env.USE_PG_SESSION === 'true';
-const sessionMaxAgeMs = Number(process.env.SESSION_MAX_AGE_MS || 1000 * 60 * 60 * 24 * 7);
 const sessionStore = usePgSession
   ? new (require('connect-pg-simple')(session))({
       pool,

@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const express = require('express');
 const { pool, isDbUnavailable } = require('./db');
+const { doctorIdleTimeoutMs } = require('./session-policy');
 
 const router = express.Router();
 
@@ -48,7 +49,7 @@ function setRoleSession(req, user) {
 function getRoleSession(req, role) {
   if (role === 'PATIENT') return req.session.patientUser || (req.session.user?.role === 'PATIENT' ? req.session.user : null);
   if (role === 'DOCTOR') {
-    if (req.session.doctorUser && req.session.doctorLastSeen && Date.now() - req.session.doctorLastSeen > 15 * 60 * 1000) {
+    if (req.session.doctorUser && req.session.doctorLastSeen && Date.now() - req.session.doctorLastSeen > doctorIdleTimeoutMs) {
       delete req.session.doctorUser;
       delete req.session.doctorLastSeen;
       if (req.session.user?.role === 'DOCTOR') delete req.session.user;

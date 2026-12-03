@@ -1,9 +1,9 @@
+const { doctorIdleTimeoutMs } = require('./session-policy');
+
 function requireRole(...roles) {
   return (req, res, next) => {
     const now = Date.now();
-    const doctorTimeoutMs = 15 * 60 * 1000;
-
-    if (req.session.doctorUser && req.session.doctorLastSeen && now - req.session.doctorLastSeen > doctorTimeoutMs) {
+    if (req.session.doctorUser && req.session.doctorLastSeen && now - req.session.doctorLastSeen > doctorIdleTimeoutMs) {
       delete req.session.doctorUser;
       delete req.session.doctorLastSeen;
       if (req.session.user?.role === 'DOCTOR') delete req.session.user;
