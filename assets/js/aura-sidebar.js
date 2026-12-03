@@ -21,13 +21,13 @@
       actionLabel: 'Book New Consultation',
       nav: [
         ['Dashboard', '/patient/dashboard.html', 'dashboard'],
-        ['Appointments', '/patient/appointments.html', 'calendar_today'],
+        ['Consultations', '/patient/appointments.html', 'calendar_today'],
         ['Medical Reports', '/patient/reports.html', 'description'],
         ['Book Follow-Up', '/patient/book-reason.html?type=follow-up', 'history'],
       ],
       mobile: [
         ['Home', '/patient/dashboard.html', 'dashboard'],
-        ['Visits', '/patient/appointments.html', 'calendar_today'],
+        ['Consultations', '/patient/appointments.html', 'calendar_today'],
         ['Reports', '/patient/reports.html', 'description'],
       ],
     },
@@ -42,7 +42,7 @@
       nav: [
         ['Dashboard', '/doctor/dashboard.html', 'grid_view'],
         ['Patient Registry', '/doctor/patients.html', 'group'],
-        ['Appointments / Schedule', '/doctor/schedule.html', 'calendar_clock'],
+        ['Consultations / Schedule', '/doctor/schedule.html', 'calendar_clock'],
         ['Prescriptions & Pharmacy', '/doctor/prescription.html', 'prescriptions'],
         ['Payments & Transactions', '/doctor/payments.html', 'payments'],
       ],
