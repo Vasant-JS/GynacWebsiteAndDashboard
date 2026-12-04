@@ -1,0 +1,122 @@
+@font-face {
+  font-family: 'Manrope';
+  font-style: normal;
+  font-weight: 400;
+  font-display: block;
+  src: url('/assets/fonts/manrope-400.ttf') format('truetype');
+}
+
+@font-face {
+  font-family: 'Manrope';
+  font-style: normal;
+  font-weight: 600;
+  font-display: block;
+  src: url('/assets/fonts/manrope-600.ttf') format('truetype');
+}
+
+@font-face {
+  font-family: 'Manrope';
+  font-style: normal;
+  font-weight: 700;
+  font-display: block;
+  src: url('/assets/fonts/manrope-700.ttf') format('truetype');
+}
+
+@font-face {
+  font-family: 'Manrope';
+  font-style: normal;
+  font-weight: 800;
+  font-display: block;
+  src: url('/assets/fonts/manrope-800.ttf') format('truetype');
+}
+
+body.staff-login-page {
+  display: flex;
+  flex-direction: column;
+  font-family: 'Manrope', sans-serif;
+}
+
+.staff-login-page > main {
+  display: grid;
+  flex: 1;
+  min-height: calc(100vh - 3.5rem);
+  place-items: center;
+  padding: 2.5rem 1.5rem;
+}
+
+.staff-login-page .staff-login-card {
+  width: 100%;
+  max-width: 36rem;
+  padding: 2rem;
+}
+
+.staff-login-page .staff-login-heading {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 2rem;
+}
+
+.staff-login-page .staff-login-home {
+  display: grid;
+  width: 3rem;
+  height: 3rem;
+  flex: none;
+  place-items: center;
+}
+
+.staff-login-page .staff-login-title {
+  margin: 0;
+  color: #000767;
+  font-size: 2.25rem;
+  font-weight: 800;
+  line-height: 1.15;
+}
+
+.staff-login-page .staff-login-form,
+.staff-login-page .staff-login-choices {
+  display: grid;
+  gap: 1rem;
+  margin-top: 2rem;
+}
+
+.staff-login-page .staff-login-form label {
+  display: grid;
+  gap: 0.5rem;
+  font-weight: 700;
+}
+
+.staff-login-page .staff-login-form .aura-field {
+  padding: 1rem;
+  font: 600 1rem 'Manrope', sans-serif;
+}
+
+.staff-login-page .staff-login-form .aura-button,
+.staff-login-page .staff-login-choices .aura-button {
+  width: 100%;
+  padding: 1rem;
+  font: 800 1rem 'Manrope', sans-serif;
+  text-align: center;
+}
+
+.staff-login-page .staff-login-message {
+  margin-top: 0.75rem;
+  color: #ba1a1a;
+  font-weight: 700;
+}
+
+@media (min-width: 640px) {
+  .staff-login-page .staff-login-choices {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 480px) {
+  .staff-login-page .staff-login-card {
+    padding: 1.5rem;
+  }
+
+  .staff-login-page .staff-login-title {
+    font-size: 1.875rem;
+  }
+}

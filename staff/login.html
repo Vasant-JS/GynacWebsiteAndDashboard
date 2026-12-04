@@ -4,28 +4,31 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Staff Login | Sumohan Care</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="preload" href="/assets/fonts/manrope-400.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="preload" href="/assets/fonts/manrope-600.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="preload" href="/assets/fonts/manrope-700.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="preload" href="/assets/fonts/manrope-800.ttf" as="font" type="font/ttf" crossorigin>
   <link href="/assets/css/aura-portal.css" rel="stylesheet">
   <link href="/assets/css/brand.css" rel="stylesheet">
+  <link href="/assets/css/staff-login.css" rel="stylesheet">
   <link rel="icon" type="image/png" href="/assets/images/sumohan-care-logo.png">
 </head>
-<body>
+<body class="staff-login-page">
   <main class="grid min-h-screen place-items-center px-6 py-10">
-    <section class="aura-card w-full max-w-xl p-8" aria-labelledby="staff-title">
-      <div class="mb-8 flex items-center gap-4">
-        <a href="/" aria-label="Sumohan Care home" class="grid h-12 w-12 place-items-center">
+    <section class="aura-card staff-login-card" aria-labelledby="staff-title">
+      <div class="staff-login-heading">
+        <a href="/" aria-label="Sumohan Care home" class="staff-login-home">
           <img class="sumohan-brand__icon" src="/assets/images/sumohan-care-logo.png" alt="" width="44" height="44">
         </a>
         <div>
           <p class="aura-eyebrow">Sumohan Care</p>
-          <h1 id="staff-title" class="text-4xl font-extrabold text-[#000767]">Staff Login</h1>
+          <h1 id="staff-title" class="staff-login-title">Staff Login</h1>
         </div>
       </div>
       <p class="aura-subtitle">Choose your account type to continue.</p>
-      <div class="mt-8 grid gap-4 sm:grid-cols-2">
-        <a class="aura-button justify-center px-5 py-4 text-center" href="/doctor/login.html">Doctor Login</a>
-        <a class="aura-button justify-center px-5 py-4 text-center" href="/admin/login.html">Admin Login</a>
+      <div class="staff-login-choices">
+        <a class="aura-button" href="/doctor/login.html">Doctor Login</a>
+        <a class="aura-button" href="/admin/login.html">Admin Login</a>
       </div>
     </section>
   </main>
