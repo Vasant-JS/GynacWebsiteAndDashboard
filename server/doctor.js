@@ -8,11 +8,7 @@ const { changeAppointment } = require('./appointment-changes');
 const {withEditableConsultation}=require('./clinical-access');
 
 const router = express.Router();
-const DEFAULT_SLOTS = generateSlots([
-  ['09:00', '12:00'],
-  ['13:00', '17:00'],
-  ['18:00', '20:00'],
-]);
+const DEFAULT_SLOTS = require('./booking-policy').defaultSlots;
 const uploadDir = path.join(__dirname, '..', 'uploads');
 const prescriptionPhotoUpload = multer({
   storage: multer.memoryStorage(),
@@ -24,7 +20,7 @@ const prescriptionPhotoUpload = multer({
     return cb(error);
   },
 });
-const SLOT_DURATION_MINUTES = 15;
+const SLOT_DURATION_MINUTES = 30;
 
 function generateSlots(ranges) {
   const slots = [];
@@ -160,7 +156,7 @@ router.get('/dashboard', async (req, res, next) => {
           count(*) FILTER (WHERE status = 'COMPLETED') AS completed_appointments
           ,count(*) FILTER (WHERE (appointment_at AT TIME ZONE 'Asia/Kolkata')::date=(now() AT TIME ZONE 'Asia/Kolkata')::date AND status='IN_PROGRESS') AS in_progress_today
         FROM appointments
-        WHERE $1::uuid IS NOT NULL
+        WHERE doctor_id = $1
       `,
       [doctor.id],
     );
@@ -171,13 +167,13 @@ router.get('/dashboard', async (req, res, next) => {
                u.display_name AS patient_name, u.phone AS patient_phone, u.profile AS patient_profile
         FROM appointments a
         LEFT JOIN users u ON u.id = a.patient_id
-        WHERE $1::uuid IS NOT NULL AND (a.appointment_at AT TIME ZONE 'Asia/Kolkata')::date = (now() AT TIME ZONE 'Asia/Kolkata')::date
+        WHERE a.doctor_id = $1 AND (a.appointment_at AT TIME ZONE 'Asia/Kolkata')::date = (now() AT TIME ZONE 'Asia/Kolkata')::date
         ORDER BY a.appointment_at ASC
       `,
       [doctor.id],
     );
     const notifications = await pool.query('SELECT title, body, category, created_at FROM notifications WHERE user_id = $1 ORDER BY created_at DESC LIMIT 5', [doctor.id]);
-    const activity=await pool.query("SELECT (appointment_at AT TIME ZONE 'Asia/Kolkata')::date::text AS date,count(*)::int AS count FROM appointments WHERE $1::uuid IS NOT NULL AND status<>'CANCELLED' AND (appointment_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN (now() AT TIME ZONE 'Asia/Kolkata')::date-6 AND (now() AT TIME ZONE 'Asia/Kolkata')::date GROUP BY 1 ORDER BY 1",[doctor.id]);
+    const activity=await pool.query("SELECT (appointment_at AT TIME ZONE 'Asia/Kolkata')::date::text AS date,count(*)::int AS count FROM appointments WHERE doctor_id=$1 AND status<>'CANCELLED' AND (appointment_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN (now() AT TIME ZONE 'Asia/Kolkata')::date-6 AND (now() AT TIME ZONE 'Asia/Kolkata')::date GROUP BY 1 ORDER BY 1",[doctor.id]);
     const stats = statsResult.rows[0];
     const todaysAppointments = Number(stats.todays_appointments || 0);
     const consultationsDone = Number(stats.consultations_done || 0);
@@ -233,7 +229,7 @@ router.get('/dashboard/appointments', async (req, res, next) => {
               a.service_type, a.status, a.metadata, a.attended_by, a.attended_at, (SELECT display_name FROM users WHERE id=a.attended_by) AS attended_name, a.patient_id,u.phone AS patient_phone, u.display_name AS patient_name
        FROM appointments a
        LEFT JOIN users u ON u.id = a.patient_id
-       WHERE $1::uuid IS NOT NULL AND ${appointmentDate} ${comparison} $2::date AND a.status<>'CANCELLED'
+       WHERE a.doctor_id = $1 AND ${appointmentDate} ${comparison} $2::date AND a.status<>'CANCELLED'
        ORDER BY a.appointment_at ${direction}
        LIMIT 100`,
       [doctor.id,date],
@@ -243,7 +239,7 @@ router.get('/dashboard/appointments', async (req, res, next) => {
       date: item.date,
       time: item.time,
       patientName: item.patient_name || 'Patient',
-      attendedBy:item.attended_by,attendedName:item.attended_name,attendedAt:item.attended_at,canAttend:!isPastAppointmentDate(item.appointment_at)&&!item.attended_by&&!['COMPLETED','CANCELLED'].includes(item.status),isMine:item.attended_by===doctor.id,patientId:item.patient_id,patientPhone:item.patient_phone,virtualMeeting:item.attended_by===doctor.id?item.metadata?.virtualMeeting || null:null,
+      attendedBy:item.attended_by,attendedName:item.attended_name,attendedAt:item.attended_at,canAttend:!isPastAppointmentDate(item.appointment_at)&&!item.attended_by&&!['COMPLETED','CANCELLED'].includes(item.status),isMine:true,patientId:item.patient_id,patientPhone:item.patient_phone,virtualMeeting:item.metadata?.virtualMeeting || null,
       serviceType: item.service_type,
       status: item.status,
     })) });
@@ -265,24 +261,24 @@ router.get('/appointments-directory', async (req,res,next)=>{
     if((start&&!Clinical.dateValue(start))||(end&&!Clinical.dateValue(end))||(start&&end&&start>end))return res.status(400).json({message:'Choose a valid date range.'});
     const params=[doctor.id,search,selectedDoctor || null,service,status,start || null,end || null];
     const localDate="(a.appointment_at AT TIME ZONE 'Asia/Kolkata')::date",today="(now() AT TIME ZONE 'Asia/Kolkata')::date";
-    const filters=`($2='' OR p.display_name ILIKE '%'||$2||'%' OR p.phone ILIKE '%'||$2||'%' OR ('SC-'||p.id::text) ILIKE '%'||$2||'%' OR ('SC-'||upper(substr(replace(p.id::text,'-',''),1,12))) ILIKE '%'||$2||'%') AND ($3::uuid IS NULL OR a.attended_by=$3::uuid) AND ($4='' OR a.service_type=$4) AND ($5='' OR a.status=$5) AND ($6::date IS NULL OR ${localDate}>=$6::date) AND ($7::date IS NULL OR ${localDate}<=$7::date)`;
-    const join='FROM appointments a JOIN users p ON p.id=a.patient_id LEFT JOIN users d ON d.id=a.attended_by';
+    const filters=`a.doctor_id=$1 AND ($2='' OR p.display_name ILIKE '%'||$2||'%' OR p.phone ILIKE '%'||$2||'%' OR ('SC-'||p.id::text) ILIKE '%'||$2||'%' OR ('SC-'||upper(substr(replace(p.id::text,'-',''),1,12))) ILIKE '%'||$2||'%') AND ($3::uuid IS NULL OR a.doctor_id=$3::uuid) AND ($4='' OR a.service_type=$4) AND ($5='' OR a.status=$5) AND ($6::date IS NULL OR ${localDate}>=$6::date) AND ($7::date IS NULL OR ${localDate}<=$7::date)`;
+    const join='FROM appointments a JOIN users p ON p.id=a.patient_id LEFT JOIN users d ON d.id=a.doctor_id';
     const scopeFilter=scope==='upcoming'?`${localDate}>=${today}`:`${localDate}<${today}`;
     const [counts,records,doctors,services]=await Promise.all([
       pool.query(`SELECT count(*) FILTER(WHERE ${localDate}>=${today} AND $1::uuid IS NOT NULL)::int AS upcoming,count(*) FILTER(WHERE ${localDate}<${today})::int AS past ${join} WHERE ${filters}`,params),
-      pool.query(`SELECT a.id,a.attended_by AS doctor_id,a.attended_at,a.patient_id,a.appointment_at,a.service_type,a.status,
+      pool.query(`SELECT a.id,a.doctor_id AS doctor_id,a.attended_at,a.patient_id,a.appointment_at,a.service_type,a.status,
         to_char(a.appointment_at AT TIME ZONE 'Asia/Kolkata','YYYY-MM-DD') AS date,
         p.display_name AS patient_name,p.phone,p.profile->>'age' AS age,p.profile->>'gender' AS gender,
         d.display_name AS doctor_name,d.profile->>'specialization' AS specialization,
-        CASE WHEN a.attended_by=$1 OR a.attended_by IS NULL THEN a.notes->>'reason' END AS reason,
-        CASE WHEN a.attended_by=$1 OR a.attended_by IS NULL THEN a.metadata->>'consultationType' END AS consultation_type,
-        CASE WHEN a.attended_by=$1 OR a.attended_by IS NULL THEN a.metadata->'virtualMeeting' END AS virtual_meeting
+        a.notes->>'reason' AS reason,
+        a.metadata->>'consultationType' AS consultation_type,
+        a.metadata->'virtualMeeting' AS virtual_meeting, a.metadata->'scheduleHistory' AS schedule_history, a.metadata->>'rescheduledBy' AS rescheduled_by
         ${join} WHERE ${filters} AND ${scopeFilter} ORDER BY a.appointment_at ${scope==='past'?'DESC':'ASC'},a.id LIMIT ${size} OFFSET $8`,[...params,(page-1)*size]),
       pool.query("SELECT id,display_name FROM users WHERE role='DOCTOR' AND status='ACTIVE' ORDER BY display_name,id"),
-      pool.query('SELECT DISTINCT service_type FROM appointments ORDER BY service_type'),
+      pool.query('SELECT DISTINCT service_type FROM appointments WHERE doctor_id=$1 ORDER BY service_type',[doctor.id]),
     ]);
     const totals=counts.rows[0];
-    res.json({currentDoctor:{id:doctor.id,name:doctor.display_name},scope,counts:totals,total:totals[scope],page,pageSize:size,doctors:doctors.rows.map(d=>({id:d.id,name:d.display_name})),services:services.rows.map(s=>s.service_type),appointments:records.rows.map(a=>({id:a.id,appointmentAt:a.appointment_at,date:a.date,serviceType:a.service_type,status:a.status,isMine:a.doctor_id===doctor.id,canAttend:!isPastAppointmentDate(a.appointment_at)&&!a.doctor_id&&!['COMPLETED','CANCELLED'].includes(a.status),attendedAt:a.attended_at,patient:{id:a.patient_id,name:a.patient_name,phone:a.phone,age:a.age,gender:a.gender},doctor:{id:a.doctor_id,name:a.doctor_name || 'Not yet attended',specialization:a.specialization},reason:a.reason || null,consultationType:a.consultation_type || null,virtualMeeting:a.virtual_meeting || null}))});
+    res.json({currentDoctor:{id:doctor.id,name:doctor.display_name},scope,counts:totals,total:totals[scope],page,pageSize:size,doctors:doctors.rows.map(d=>({id:d.id,name:d.display_name})),services:services.rows.map(s=>s.service_type),appointments:records.rows.map(a=>({id:a.id,appointmentAt:a.appointment_at,date:a.date,serviceType:a.service_type,status:a.status,isMine:a.doctor_id===doctor.id,canAttend:!isPastAppointmentDate(a.appointment_at)&&!a.doctor_id&&!['COMPLETED','CANCELLED'].includes(a.status),attendedAt:a.attended_at,patient:{id:a.patient_id,name:a.patient_name,phone:a.phone,age:a.age,gender:a.gender},doctor:{id:a.doctor_id,name:a.doctor_name || 'Not yet attended',specialization:a.specialization},reason:a.reason || null,consultationType:a.consultation_type || null,virtualMeeting:a.virtual_meeting || null,scheduleHistory:a.schedule_history || [],rescheduledBy:a.rescheduled_by || null}))});
   }catch(error){if(isDbUnavailable(error))return res.status(503).json({message:'Unable to connect to the appointment database.'});next(error);}
 });
 
@@ -299,7 +295,7 @@ router.get('/schedule', async (req, res, next) => {
                u.display_name AS patient_name, u.phone AS patient_phone, u.profile AS patient_profile
         FROM appointments a
         LEFT JOIN users u ON u.id = a.patient_id
-        WHERE $1::uuid IS NOT NULL AND a.appointment_at >= $2::date AND a.appointment_at < $3::date
+        WHERE a.doctor_id=$1 AND a.appointment_at >= $2::date AND a.appointment_at < $3::date
         ORDER BY a.appointment_at ASC
       `,
       [doctor.id, start, end],
@@ -308,10 +304,12 @@ router.get('/schedule', async (req, res, next) => {
       'SELECT available_date::text AS date, is_available, slots, notes FROM doctor_availability WHERE doctor_id = $1 AND available_date >= $2::date AND available_date < $3::date ORDER BY available_date ASC',
       [doctor.id, start, end],
     );
+    const weekly = await pool.query('SELECT weekday,is_available,slots FROM doctor_weekly_availability WHERE doctor_id=$1 ORDER BY weekday',[doctor.id]);
     res.json({
       doctor: { id: doctor.id, displayName: doctor.display_name, title: `${doctor.profile?.specialization || 'Gynecology'} Specialist` },
       defaultSlots: DEFAULT_SLOTS,
       availability: availability.rows,
+      weekly: weekly.rows,
       daily: appointments.rows.filter((item) => item.appointment_at.toISOString().slice(0, 10) === dailyDate).map((item) => ({
         id: item.id,
         time: item.time_label,
@@ -350,6 +348,7 @@ router.post('/availability', async (req, res, next) => {
     const validation = validateAvailabilitySlots(slots, slotRanges);
     if (isAvailable && !validation.ok) return res.status(400).json({ message: validation.message });
     const selectedSlots = selectedAvailabilitySlots(slots, validation.slots || []);
+    if((validation.ranges || []).some(range=>!DEFAULT_SLOTS.includes(range.start) || slotToMinutes(range.end)-slotToMinutes(range.start)!==30))return res.status(400).json({message:'Choose standard 30-minute consultation slots.'});
     const saved = await pool.query(
       `
         INSERT INTO doctor_availability (doctor_id, available_date, is_available, slots, notes)
@@ -358,7 +357,7 @@ router.post('/availability', async (req, res, next) => {
         DO UPDATE SET is_available = EXCLUDED.is_available, slots = EXCLUDED.slots, notes = EXCLUDED.notes, updated_at = now()
         RETURNING available_date::text AS date, is_available, slots, notes
       `,
-      [doctor.id, date, isAvailable, isAvailable ? selectedSlots : [], JSON.stringify({ source: 'doctor_schedule', slotDurationMinutes: SLOT_DURATION_MINUTES, slotRanges: validation.ranges || [], unavailableSlots: isAvailable ? (validation.ranges || []).filter((range) => !selectedSlots.includes(range.start)) : validation.ranges || [] })],
+      [doctor.id, date, isAvailable, isAvailable ? selectedSlots : [], JSON.stringify({ source: 'doctor_schedule', reason: String(req.body.reason || (isAvailable ? 'available' : 'unavailable')).slice(0,50), slotDurationMinutes: SLOT_DURATION_MINUTES, slotRanges: validation.ranges || [], unavailableSlots: isAvailable ? (validation.ranges || []).filter((range) => !selectedSlots.includes(range.start)) : validation.ranges || [] })],
     );
     res.json({ availability: saved.rows[0] });
   } catch (error) {
@@ -366,10 +365,35 @@ router.post('/availability', async (req, res, next) => {
     next(error);
   }
 });
+router.post('/weekly-availability',async(req,res,next)=>{
+  try{
+    const doctor=await currentDoctor(req);if(!doctor)return res.status(404).json({message:'Doctor not found.'});
+    const weekday=Number(req.body.weekday),isAvailable=req.body.isAvailable===true;
+    const slots=Array.isArray(req.body.slots)?[...new Set(req.body.slots.map(String))]:[];
+    if(!Number.isInteger(weekday)||weekday<0||weekday>6||slots.some(slot=>!DEFAULT_SLOTS.includes(slot)))return res.status(400).json({message:'Choose a day and standard 30-minute slots.'});
+    const result=await pool.query('INSERT INTO doctor_weekly_availability (doctor_id,weekday,is_available,slots) VALUES ($1,$2,$3,$4::text[]) ON CONFLICT (doctor_id,weekday) DO UPDATE SET is_available=EXCLUDED.is_available,slots=EXCLUDED.slots,updated_at=now() RETURNING weekday,is_available,slots',[doctor.id,weekday,isAvailable,isAvailable?slots:[]]);
+    res.json({weekly:result.rows[0]});
+  }catch(error){next(error);}
+});
 
 router.post('/appointments/:id/attend',async(req,res,next)=>{
   if(!/^[0-9a-f-]{36}$/i.test(req.params.id))return res.status(400).json({message:'Invalid appointment.'});
   try{res.json({appointment:await require('./attendance').attendAppointment(req.params.id,req.authUser.id)});}catch(error){if(error.status)return res.status(error.status).json({message:error.message});next(error);}
+});
+router.patch('/appointments/:id/reschedule',async(req,res,next)=>{
+  try {
+    const doctor=await currentDoctor(req);
+    if(!doctor)return res.status(404).json({message:'Doctor not found.'});
+    const date=String(req.body.date || '').trim(),time=String(req.body.time || '').trim();
+    const appointment=await changeAppointment(req.params.id,'DOCTOR',doctor.id,{status:'SCHEDULED',prepareTime:(item,client)=>require('./booking-policy').assertBookable(item.doctor_id,date,time,item.id,client,false)});
+    res.json({appointment});
+  }catch(error){if(error.status)return res.status(error.status).json({message:error.message});next(error);}
+});
+router.get('/commercials',async(req,res,next)=>{
+  try {
+    const rows=await pool.query('SELECT p.id,p.amount,p.currency,p.status,p.created_at,a.id AS appointment_id,a.appointment_at,u.display_name AS patient_name FROM payments p JOIN appointments a ON a.id=p.appointment_id JOIN users u ON u.id=a.patient_id WHERE a.doctor_id=$1 ORDER BY p.created_at DESC LIMIT 200',[req.authUser.id]);
+    res.json({payments:rows.rows});
+  }catch(error){next(error);}
 });
 router.patch('/appointments/:id/status', async (req, res, next) => {
   try {
@@ -395,7 +419,7 @@ router.get('/appointment-context', async (req, res, next) => {
         SELECT a.*, p.display_name AS patient_name, p.phone, p.email, p.profile
         FROM appointments a
         JOIN users p ON p.id = a.patient_id
-        WHERE $1::uuid IS NOT NULL AND ($2::uuid IS NULL OR a.id = $2::uuid) AND a.status <> 'CANCELLED'
+        WHERE (a.doctor_id=$1 OR ($2::uuid IS NOT NULL AND (a.appointment_at<now() OR a.status='COMPLETED') AND EXISTS(SELECT 1 FROM appointments own WHERE own.patient_id=a.patient_id AND own.doctor_id=$1))) AND ($2::uuid IS NULL OR a.id = $2::uuid) AND a.status <> 'CANCELLED'
         ORDER BY CASE WHEN a.status = 'IN_PROGRESS' THEN 0 ELSE 1 END, ABS(EXTRACT(EPOCH FROM (a.appointment_at - now()))) ASC
         LIMIT 1
       `,
@@ -417,10 +441,10 @@ router.get('/appointment-context', async (req, res, next) => {
         serviceType: appointment.service_type,
         status: appointment.status,
         attendedName:(await pool.query('SELECT display_name FROM users WHERE id=$1',[appointment.attended_by])).rows[0]?.display_name || null,
-        attendedBy:appointment.attended_by,attendedAt:appointment.attended_at,canEdit:appointment.attended_by===doctor.id&&!['COMPLETED','CANCELLED'].includes(appointment.status),canAttend:!isPastAppointmentDate(appointment.appointment_at)&&!appointment.attended_by&&!['COMPLETED','CANCELLED'].includes(appointment.status),
+        attendedBy:appointment.attended_by,attendedAt:appointment.attended_at,canEdit:appointment.doctor_id===doctor.id&&appointment.attended_by===doctor.id&&!['COMPLETED','CANCELLED'].includes(appointment.status),canAttend:appointment.doctor_id===doctor.id&&!isPastAppointmentDate(appointment.appointment_at)&&!appointment.attended_by&&!['COMPLETED','CANCELLED'].includes(appointment.status),
         notes: appointment.notes || {},
-        metadata: {...(appointment.metadata || {}),virtualMeeting:appointment.attended_by===doctor.id?appointment.metadata?.virtualMeeting || null:null},
-        virtualMeeting: appointment.attended_by===doctor.id?appointment.metadata?.virtualMeeting || null:null,
+        metadata: {...(appointment.metadata || {}),virtualMeeting:appointment.doctor_id===doctor.id?appointment.metadata?.virtualMeeting || null:null},
+        virtualMeeting: appointment.doctor_id===doctor.id?appointment.metadata?.virtualMeeting || null:null,
       },
       patient: {
         id: appointment.patient_id,
@@ -463,7 +487,7 @@ router.patch('/appointments/:id/notes', async (req, res, next) => {
               ELSE COALESCE(NULLIF($2, ''), status)
             END,
             updated_at = now()
-        WHERE id = $3 AND attended_by = $4 AND status NOT IN ('COMPLETED','CANCELLED')
+        WHERE id = $3 AND doctor_id=$4 AND attended_by = $4 AND status NOT IN ('COMPLETED','CANCELLED')
         RETURNING id, notes, status
       `,
       [JSON.stringify(notesPatch), status, req.params.id, doctor.id],
@@ -570,7 +594,7 @@ router.post('/appointments/:id/prescription-photo', prescriptionPhotoUpload.sing
     const written=await withEditableConsultation(req.params.id,doctor.id,async client=>{
     if (!req.file) return res.status(400).json({ message: 'Choose a prescription photo to upload.' });
 
-    const appointment = await client.query('SELECT id, patient_id FROM appointments WHERE id = $1 AND attended_by = $2 LIMIT 1', [req.params.id, doctor.id]);
+    const appointment = await client.query('SELECT id, patient_id FROM appointments WHERE id = $1 AND doctor_id=$2 AND attended_by = $2 LIMIT 1', [req.params.id, doctor.id]);
     if (!appointment.rowCount) return res.status(404).json({ message: 'Appointment not found.' });
 
     const name = String(req.body.name || '').trim() || 'Written Prescription Photo';
@@ -619,7 +643,7 @@ router.post('/prescriptions', async (req, res, next) => {
                p.display_name AS patient_name, p.phone AS patient_phone, p.email AS patient_email, p.profile AS patient_profile
         FROM appointments a
         LEFT JOIN users p ON p.id = a.patient_id
-        WHERE a.id = $1 AND a.attended_by = $2
+        WHERE a.id = $1 AND a.doctor_id=$2 AND a.attended_by = $2
         LIMIT 1
       `,
       [String(req.body.appointmentId || '').trim(), doctor.id],
@@ -689,7 +713,7 @@ router.get('/patients/lists', async (req, res, next) => {
                p.id AS patient_id, p.display_name AS patient_name, p.phone, p.email, p.profile
         FROM appointments a
         JOIN users p ON p.id = a.patient_id
-        WHERE $1::uuid IS NOT NULL AND a.status <> 'CANCELLED'
+        WHERE a.doctor_id=$1 AND a.status <> 'CANCELLED'
         ORDER BY a.appointment_at ASC
       `,
       [doctor.id],
@@ -697,7 +721,7 @@ router.get('/patients/lists', async (req, res, next) => {
     const today = new Date().toISOString().slice(0, 10);
     const list = rows.rows.map((item) => ({
       appointmentId: item.appointment_id,
-      attendedBy:item.attended_by,attendedName:item.attended_name,attendedAt:item.attended_at,isMine:item.attended_by===doctor.id,
+      attendedBy:item.attended_by,attendedName:item.attended_name,attendedAt:item.attended_at,isMine:true,
       appointmentAt: item.appointment_at,
       date: item.appointment_date,
       time: item.time_label,
@@ -732,7 +756,7 @@ router.get('/patients/search', async (req, res, next) => {
       `
         SELECT u.id, u.display_name, u.phone, u.email, u.profile, a.id AS appointment_id
         FROM users u
-        JOIN LATERAL (SELECT id FROM appointments WHERE patient_id = u.id AND $2::uuid IS NOT NULL AND status <> 'CANCELLED' ORDER BY appointment_at DESC LIMIT 1) a ON true
+        JOIN LATERAL (SELECT id FROM appointments WHERE patient_id = u.id AND doctor_id=$2 AND status <> 'CANCELLED' ORDER BY appointment_at DESC LIMIT 1) a ON true
         WHERE u.role = 'PATIENT' AND (u.display_name ILIKE $1 OR u.phone ILIKE $1 OR u.email ILIKE $1)
         ORDER BY u.display_name ASC
         LIMIT 10

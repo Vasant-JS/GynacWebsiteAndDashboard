@@ -3,6 +3,7 @@
   const monthLabel = document.getElementById('month-label');
   const slotsContainer = document.getElementById('slots-container');
   const summaryDoctor = document.getElementById('summary-doctor');
+  const doctorSelect = document.getElementById('booking-doctor');
   const summaryService = document.getElementById('summary-service');
   const summaryReason = document.getElementById('summary-reason');
   const summaryTime = document.getElementById('summary-time');
@@ -81,6 +82,7 @@
     uploadedDocuments.innerHTML = bookingUploadedDocs.map((doc) => `<article class="patient-card p-4"><strong>${esc(doc.name)}</strong><p>${esc(doc.file_name || 'Uploaded report')}</p><div class="mt-3 flex flex-wrap gap-2"><a class="patient-secondary-button" href="/api/patient/documents/${encodeURIComponent(doc.id)}/view" target="_blank" rel="noopener">View</a><button class="patient-secondary-button" type="button" data-delete-booking-document="${esc(doc.id)}">Delete</button></div></article>`).join('');
   }
   let availabilityRows = [];
+  let weeklyRows = [];
   let bookedRows = [];
   let defaultSlots = [];
   let currentMonth = new Date(todayYmd() + 'T12:00:00');
@@ -111,7 +113,8 @@
   }
 
   function isPastDate(date) {
-    return date < todayYmd();
+    const max=new Date(todayYmd()+'T12:00:00');max.setDate(max.getDate()+15);
+    return date < todayYmd() || date > ymd(max);
   }
 
   function isPastOrCurrentSlot(date, slot) {
@@ -150,8 +153,8 @@
   }
 
   function slotsFor(date) {
-    if (!date || isPastDate(date)) return [];
-    const rule = availabilityFor(date);
+    if (!date || isPastDate(date) || !doctorSelect.value) return [];
+    const rule = availabilityFor(date) || weeklyRows.find(item=>item.weekday===new Date(date+'T00:00:00Z').getUTCDay());
     if (rule && !rule.is_available) return [];
     const base = rule ? rule.slots : defaultSlots;
     const booked = bookedSlotsFor(date);
@@ -194,11 +197,11 @@
   }
 
   function syncSummary() {
-    if(summaryDoctor)summaryDoctor.textContent='A doctor is recorded when they attend your appointment.';
+    if(summaryDoctor)summaryDoctor.textContent=doctorSelect.selectedOptions[0]?.textContent || 'Choose your doctor.';
     summaryService.textContent = booking.service || '-';
     summaryReason.textContent = booking.otherReason || booking.reason || '-';
     summaryTime.textContent = selectedDate && selectedSlot ? `${formatDate(selectedDate)} - ${selectedSlot}` : '-';
-    const validSelection = isValidFutureSelection(selectedDate, selectedSlot);
+    const validSelection = Boolean(doctorSelect.value) && isValidFutureSelection(selectedDate, selectedSlot);
     if (confirmButton) confirmButton.disabled = !validSelection;
     confirmButton?.classList.toggle('opacity-50', !validSelection);
     confirmButton?.classList.toggle('cursor-not-allowed', !validSelection);
@@ -207,9 +210,10 @@
 
   async function loadAvailability() {
     const month = `${currentMonth.getFullYear()}-${String(currentMonth.getMonth() + 1).padStart(2, '0')}`;
-    const response=await fetch('/api/patient/booking/availability?month='+month);
+    if(!doctorSelect.value){availabilityRows=[];weeklyRows=[];bookedRows=[];defaultSlots=[];renderCalendar();renderSlots();return;}
+    const response=await fetch('/api/patient/booking/availability?month='+month+'&doctorId='+encodeURIComponent(doctorSelect.value));
     const data=await response.json();if(!response.ok)throw new Error(data.message || 'Unable to load hospital times.');
-    availabilityRows=[];bookedRows=[];defaultSlots=data.defaultSlots || [];
+    availabilityRows=data.availability || [];weeklyRows=data.weekly || [];bookedRows=data.booked || [];defaultSlots=data.defaultSlots || [];
     renderCalendar();
     renderSlots();
   }
@@ -217,6 +221,9 @@
   async function init() {
     paymentConfig=await paymentRequest('config');
     const bookingRes=await fetch('/api/patient/booking');const bookingData=await bookingRes.json();if(!bookingRes.ok)throw new Error(bookingData.message);booking=bookingData.booking || {};
+    const doctorsRes=await fetch('/api/patient/booking/doctors');const doctorsData=await doctorsRes.json();if(!doctorsRes.ok)throw new Error(doctorsData.message || 'Unable to load doctors.');
+    doctorSelect.innerHTML='<option value="">Choose a doctor</option>'+(doctorsData.doctors || []).map(d=>`<option value="${esc(d.id)}">${esc(d.name)} · ${esc(d.specialization)}</option>`).join('');
+    doctorSelect.value=booking.doctorId || '';
     if (booking.documentIds?.length) {
       const reportsResponse = await fetch('/api/patient/reports');
       if (reportsResponse.ok) {
@@ -232,6 +239,11 @@
     syncSummary();
     await loadAvailability();
   }
+  doctorSelect?.addEventListener('change',async()=>{
+    selectedDate=null;selectedSlot=null;booking.doctorId=doctorSelect.value;
+    await fetch('/api/patient/booking/details',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({doctorId:doctorSelect.value})});
+    await loadAvailability();syncSummary();
+  });
 
   document.getElementById('prev-month')?.addEventListener('click', async () => {
     const previous = new Date(currentMonth.getFullYear(), currentMonth.getMonth() - 1, 1);
@@ -262,23 +274,25 @@
   });
   confirmButton?.addEventListener('click', async () => {
     if (uploadingDocument) { setMessage('Please wait for your report upload to finish before confirming.','error'); return; }
-    if (!isValidFutureSelection(selectedDate, selectedSlot)) { setMessage('Please choose a future date and slot.', 'error'); return; }
+    if (!doctorSelect.value || !isValidFutureSelection(selectedDate, selectedSlot)) { setMessage('Choose a doctor and a slot within 15 days.', 'error'); return; }
     const medicalConsent = document.getElementById('booking-medical-consent').checked;
     const accuracyConsent = document.getElementById('booking-accuracy-consent').checked;
+    const termsAccepted = document.getElementById('booking-terms-accepted').checked;
     const declarationName = document.getElementById('booking-declaration-name').value.trim();
+    if (!termsAccepted) { setMessage('Read and accept the booking terms before continuing.', 'error'); document.getElementById('booking-terms-accepted').scrollIntoView({block:'center',behavior:'smooth'}); return; }
     if (!medicalConsent || !accuracyConsent || !declarationName) { setMessage('Acknowledge both declarations and enter the patient name.', 'error'); document.getElementById('booking-declaration-name').scrollIntoView({block:'center',behavior:'smooth'}); return; }
     confirmButton.disabled = true;
     setMessage(paymentConfig.provider==='demo'?'Preparing demo payment…':'Preparing secure checkout…');
     try {
       if(paymentConfig.provider!=='demo') {
-        await payWithRazorpay({date:selectedDate,time:selectedSlot,medicalConsent,accuracyConsent,declarationName});return;
+        await payWithRazorpay({date:selectedDate,time:selectedSlot,medicalConsent,accuracyConsent,termsAccepted,declarationName});return;
       }
       const headers = { 'Content-Type': 'application/json' };
-      const bookingResponse = await fetch('/api/patient/booking/payment', { method: 'POST', headers, body: JSON.stringify({ date: selectedDate, time: selectedSlot }) });
+      const bookingResponse = await fetch('/api/patient/booking/payment', { method: 'POST', headers, body: JSON.stringify({ date: selectedDate, time: selectedSlot, medicalConsent, accuracyConsent, termsAccepted, declarationName }) });
       const paymentData = await bookingResponse.json();
       if (!bookingResponse.ok) throw new Error(paymentData.message || 'Could not prepare payment.');
       setMessage('Completing demo payment and creating your Meet link...');
-      const response = await fetch(`/api/patient/booking/payment/${encodeURIComponent(paymentData.payment.id)}/pay-and-book`, { method: 'PATCH', headers, body: JSON.stringify({ date: selectedDate, time: selectedSlot, medicalConsent, accuracyConsent, declarationName }) });
+      const response = await fetch(`/api/patient/booking/payment/${encodeURIComponent(paymentData.payment.id)}/pay-and-book`, { method: 'PATCH', headers, body: JSON.stringify({ date: selectedDate, time: selectedSlot, medicalConsent, accuracyConsent, termsAccepted, declarationName }) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.message || 'Could not complete the demo payment and booking.');
       if (window.PatientShell?.navigate) await window.PatientShell.navigate(data.redirectTo);

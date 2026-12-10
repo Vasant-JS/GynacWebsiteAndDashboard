@@ -105,16 +105,16 @@ async function ensurePerformanceIndexes() {
 }
 
 async function ensureDefaultAdmin() {
-  if (process.env.DISABLE_DEFAULT_ADMIN === 'true') return;
+  if (process.env.DISABLE_DEFAULT_ADMIN === 'true' || !process.env.DEFAULT_ADMIN_EMAIL || !process.env.DEFAULT_ADMIN_PASSWORD) return;
   try {
     const passwordHash = await bcrypt.hash(process.env.DEFAULT_ADMIN_PASSWORD || 'admin123', 10);
     await pool.query(
       `
         INSERT INTO users (role, display_name, email, password_hash, profile, metadata)
-        VALUES ('ADMIN', $1, $2, $3, $4::jsonb, $5::jsonb)
+        VALUES ('DOCTOR', $1, $2, $3, $4::jsonb, $5::jsonb)
         ON CONFLICT (email) WHERE email IS NOT NULL
         DO UPDATE SET
-          role = 'ADMIN',
+          role = 'DOCTOR',
           status = 'ACTIVE',
           password_hash = EXCLUDED.password_hash,
           profile = users.profile || EXCLUDED.profile,
@@ -123,10 +123,10 @@ async function ensureDefaultAdmin() {
       `,
       [
         process.env.DEFAULT_ADMIN_NAME || 'Super Admin',
-        process.env.DEFAULT_ADMIN_EMAIL || 'admin@aura.test',
+        process.env.DEFAULT_ADMIN_EMAIL,
         passwordHash,
         JSON.stringify({ dashboard: 'admin', permissions: ['*'] }),
-        JSON.stringify({ seed: true, source: 'server_startup_default_admin' }),
+        JSON.stringify({ seed: true, source: 'server_startup_default_admin', isAdmin: true }),
       ],
     );
   } catch (error) {
@@ -136,6 +136,7 @@ async function ensureDefaultAdmin() {
 
 async function start() {
   await require('./server/attendance').ensureAttendanceSchema();
+  await require('./server/booking-policy').ensureWeeklySchema();
   await ensureCaseHistorySchema();
   await ensurePublicSchema();
   await Promise.all([ensurePerformanceIndexes(), ensureDefaultAdmin()]);

@@ -32,6 +32,7 @@ function publicUser(user) {
     email: user.email,
     phone: user.phone,
     profile: user.profile || {},
+    isAdmin: user.role === 'DOCTOR' && user.metadata?.isAdmin === true,
   };
 }
 
@@ -40,6 +41,7 @@ function setRoleSession(req, user) {
   if (user.role === 'PATIENT') req.session.patientUser = user;
   if (user.role === 'DOCTOR') {
     req.session.doctorUser = user;
+    if (user.isAdmin) req.session.adminUser = user;
     req.session.doctorLastSeen = Date.now();
   }
   if (user.role === 'ADMIN') req.session.adminUser = user;
@@ -57,7 +59,7 @@ function getRoleSession(req, role) {
     }
     return req.session.doctorUser || (req.session.user?.role === 'DOCTOR' ? req.session.user : null);
   }
-  if (role === 'ADMIN') return req.session.adminUser || (req.session.user?.role === 'ADMIN' ? req.session.user : null);
+  if (role === 'ADMIN') return req.session.adminUser?.role === 'DOCTOR' && req.session.adminUser.isAdmin ? req.session.adminUser : (req.session.user?.role === 'DOCTOR' && req.session.user?.isAdmin ? req.session.user : null);
   return req.session.user || null;
 }
 
@@ -225,7 +227,7 @@ router.post('/staff/login', async (req, res) => {
 
   let result;
   try {
-    result = await pool.query('SELECT * FROM users WHERE lower(email) = $1 AND role = $2 AND status = $3 LIMIT 1', [email, role, 'ACTIVE']);
+    result = await pool.query("SELECT * FROM users WHERE lower(email) = $1 AND role = 'DOCTOR' AND status = 'ACTIVE' AND ($2 <> 'ADMIN' OR metadata->>'isAdmin' = 'true') LIMIT 1", [email, role]);
   } catch (error) {
     if (isDbUnavailable(error)) {
       return res.status(503).json({ message: 'PostgreSQL is not connected. Staff login cannot be verified.' });
@@ -251,13 +253,16 @@ router.post('/logout', (req, res) => {
   }
   if (role === 'DOCTOR') {
     delete req.session.doctorUser;
+    delete req.session.adminUser;
     delete req.session.doctorLastSeen;
     if (req.session.user?.role === 'DOCTOR') delete req.session.user;
     return res.json({ redirectTo: '/doctor/login.html' });
   }
   if (role === 'ADMIN') {
     delete req.session.adminUser;
-    if (req.session.user?.role === 'ADMIN') delete req.session.user;
+    delete req.session.doctorUser;
+    delete req.session.doctorLastSeen;
+    if (req.session.user?.role === 'DOCTOR') delete req.session.user;
     return res.json({ redirectTo: '/admin/login.html' });
   }
   req.session.destroy(() => res.json({ redirectTo: '/website/index.html' }));

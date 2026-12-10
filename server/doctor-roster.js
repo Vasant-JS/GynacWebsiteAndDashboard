@@ -27,7 +27,7 @@ async function syncDoctorRoster(client) {
     }
   }
   await client.query(
-    "UPDATE users SET status = 'INACTIVE', metadata = metadata || '{\"retiredFromRoster\":true}'::jsonb, updated_at = now() WHERE role = 'DOCTOR' AND NOT (COALESCE(metadata->>'rosterKey', '') = ANY($1::text[]))",
+    "UPDATE users SET status = 'INACTIVE', metadata = metadata || '{\"retiredFromRoster\":true}'::jsonb, updated_at = now() WHERE role = 'DOCTOR' AND COALESCE(metadata->>'seed','false') <> 'true' AND NOT (COALESCE(metadata->>'rosterKey', '') = ANY($1::text[]))",
     [roster.map((doctor) => doctor.key)],
   );
 }

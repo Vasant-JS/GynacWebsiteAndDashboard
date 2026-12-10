@@ -148,6 +148,14 @@ async function setupSchema() {
       UNIQUE (doctor_id, available_date)
     )
   `);
+  await client.query(`CREATE TABLE IF NOT EXISTS doctor_weekly_availability (
+    doctor_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    weekday integer NOT NULL CHECK (weekday BETWEEN 0 AND 6),
+    is_available boolean NOT NULL DEFAULT false,
+    slots text[] NOT NULL DEFAULT '{}',
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (doctor_id, weekday)
+  )`);
 
   await client.query(`
     CREATE TABLE IF NOT EXISTS prescriptions (
@@ -222,27 +230,22 @@ async function setupSchema() {
 
   if (shouldSeed) {
     const doctorHash = await bcrypt.hash('doctor123', 10);
-    const adminHash = await bcrypt.hash('admin123', 10);
     const patientHash = await bcrypt.hash('patient-dev-only', 10);
 
     await client.query(
       `
         INSERT INTO users (role, display_name, email, password_hash, profile, metadata)
-        VALUES
-          ('DOCTOR', 'Dr. Elena Rossi', 'doctor@aura.test', $1, $2, '{"seed":true}'),
-          ('ADMIN', 'Super Admin', 'admin@aura.test', $3, $4, '{"seed":true}')
+        VALUES ('DOCTOR', 'Dr. Elena Rossi', 'doctor@aura.test', $1, $2, '{"seed":true,"isAdmin":true}')
         ON CONFLICT (email) WHERE email IS NOT NULL
-        DO UPDATE SET password_hash = EXCLUDED.password_hash, profile = EXCLUDED.profile, updated_at = now()
+        DO UPDATE SET password_hash = EXCLUDED.password_hash, profile = EXCLUDED.profile, metadata=users.metadata || '{"isAdmin":true}'::jsonb, updated_at = now()
       `,
       [
         doctorHash,
         { specialization: 'Gynecology', experienceYears: 15, consultationFee: 800, dashboard: 'doctor' },
-        adminHash,
-        { dashboard: 'admin', permissions: ['*'] },
       ],
     );
 
-    const seededUsers = await client.query('SELECT id, role, email FROM users WHERE email IN ($1, $2)', ['doctor@aura.test', 'admin@aura.test']);
+    const seededUsers = await client.query('SELECT id, role, email FROM users WHERE email = $1', ['doctor@aura.test']);
     const doctor = seededUsers.rows.find((user) => user.role === 'DOCTOR');
     const patients = await client.query(
       `
@@ -347,7 +350,7 @@ createDatabaseIfNeeded()
   .then(setupSchema)
   .then(() => {
     console.log('PostgreSQL schema is ready.');
-    if (process.env.SKIP_DB_SEED !== 'true') console.log('Development admin login: admin@aura.test / admin123. Configure doctor accounts from Manage Doctors.');
+    if (process.env.SKIP_DB_SEED !== 'true') console.log('Development doctor and admin login: doctor@aura.test / doctor123.');
   })
   .catch((error) => {
     console.error('Database setup failed.');

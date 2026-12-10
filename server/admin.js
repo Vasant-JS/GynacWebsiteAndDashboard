@@ -6,10 +6,10 @@ const router = express.Router();
 
 
 async function currentAdmin(req) {
-  const sessionAdmin = req.authUser?.role === 'ADMIN' ? req.authUser : req.session.adminUser;
+  const sessionAdmin = req.authUser?.isAdmin ? req.authUser : req.session.adminUser;
   const email = sessionAdmin?.email;
   if (!email) return null;
-  const result = await pool.query('SELECT id, display_name, email, profile FROM users WHERE role = $1 AND email = $2 LIMIT 1', ['ADMIN', email]);
+  const result = await pool.query("SELECT id, display_name, email, profile FROM users WHERE role = 'DOCTOR' AND metadata->>'isAdmin' = 'true' AND email = $1 LIMIT 1", [email]);
   return result.rows[0] || null;
 }
 
@@ -86,7 +86,7 @@ router.get('/doctors', async (_req, res, next) => {
   try {
     const result = await pool.query(
       `
-        SELECT u.id, u.display_name, u.email, u.phone, u.status, u.profile,
+        SELECT u.id, u.display_name, u.email, u.phone, u.status, u.profile, (u.metadata->>'isAdmin'='true') AS is_admin,
                count(a.id) FILTER (WHERE (a.attended_at AT TIME ZONE 'Asia/Kolkata')::date = (now() AT TIME ZONE 'Asia/Kolkata')::date) AS today_slots, count(a.id) AS attended_count, count(a.id) FILTER (WHERE a.status='COMPLETED') AS completed_count
         FROM users u
         LEFT JOIN appointments a ON a.attended_by = u.id
@@ -112,7 +112,7 @@ router.post('/doctors', async (req, res, next) => {
     if (!displayName || !email) return res.status(400).json({ message: 'Doctor name and email are required.' });
     const saved = await pool.query(
       "INSERT INTO users (role, display_name, email, password_hash, profile, metadata) VALUES ('DOCTOR', $1, $2, $3, $4::jsonb, $5::jsonb) RETURNING id, display_name, email, status, profile",
-      [displayName, email, passwordHash, JSON.stringify({ specialization, consultationFee, title: `${specialization} Specialist` }), JSON.stringify({ createdBy: 'admin_portal' })],
+      [displayName, email, passwordHash, JSON.stringify({ specialization, consultationFee, title: `${specialization} Specialist` }), JSON.stringify({ createdBy: 'admin_portal', isAdmin: req.body.isAdmin === true || req.body.isAdmin === 'true' })],
     );
     res.status(201).json({ doctor: saved.rows[0] });
   } catch (error) {
@@ -181,6 +181,35 @@ router.get('/payments', async (_req, res, next) => {
     next(error);
   }
 });
+router.patch('/appointments/:id/reschedule',async(req,res,next)=>{
+  try {
+    const date=String(req.body.date || '').trim(),time=String(req.body.time || '').trim();
+    const appointment=await require('./appointment-changes').changeAppointment(req.params.id,'ADMIN',req.authUser.id,{status:'SCHEDULED',prepareTime:(item,client)=>require('./booking-policy').assertBookable(item.doctor_id,date,time,item.id,client,false)});
+    res.json({appointment});
+  }catch(error){if(error.status)return res.status(error.status).json({message:error.message});next(error);}
+});
+router.get('/reports',async(req,res,next)=>{
+  try {
+    const rows=await pool.query(`SELECT a.id,a.appointment_at,a.service_type,a.status,a.metadata->'scheduleHistory' AS schedule_history,p.display_name AS patient_name,d.display_name AS doctor_name,COALESCE(sum(pay.amount) FILTER (WHERE pay.status='PAID'),0) AS paid_amount FROM appointments a JOIN users p ON p.id=a.patient_id LEFT JOIN users d ON d.id=a.doctor_id LEFT JOIN payments pay ON pay.appointment_id=a.id GROUP BY a.id,p.display_name,d.display_name ORDER BY a.appointment_at DESC LIMIT 500`);
+    res.json({appointments:rows.rows});
+  }catch(error){next(error);}
+});
+router.get('/reports.csv',async(req,res,next)=>{
+  try {
+    const rows=await pool.query(`SELECT a.id,a.appointment_at,a.service_type,a.status,p.display_name AS patient_name,d.display_name AS doctor_name,COALESCE(sum(pay.amount) FILTER (WHERE pay.status='PAID'),0) AS paid_amount FROM appointments a JOIN users p ON p.id=a.patient_id LEFT JOIN users d ON d.id=a.doctor_id LEFT JOIN payments pay ON pay.appointment_id=a.id GROUP BY a.id,p.display_name,d.display_name ORDER BY a.appointment_at DESC`);
+    const columns=['id','appointment_at','service_type','status','patient_name','doctor_name','paid_amount'];
+    const quote=value=>'"'+String(value ?? '').replace(/"/g,'""')+'"';
+    res.type('text/csv').set('Content-Disposition','attachment; filename="appointment-report.csv"').send([columns.join(','),...rows.rows.map(row=>columns.map(key=>quote(row[key])).join(','))].join('\r\n'));
+  }catch(error){next(error);}
+});
+router.get('/reports/payments.csv',async(req,res,next)=>{
+  try{
+    const rows=await pool.query('SELECT p.id,p.created_at,p.amount,p.currency,p.status,p.appointment_id,u.display_name AS patient_name,d.display_name AS doctor_name FROM payments p LEFT JOIN users u ON u.id=p.patient_id LEFT JOIN appointments a ON a.id=p.appointment_id LEFT JOIN users d ON d.id=a.doctor_id ORDER BY p.created_at DESC');
+    const columns=['id','created_at','amount','currency','status','appointment_id','patient_name','doctor_name'];
+    const quote=value=>'"'+String(value ?? '').replace(/"/g,'""')+'"';
+    res.type('text/csv').set('Content-Disposition','attachment; filename="payment-report.csv"').send([columns.join(','),...rows.rows.map(row=>columns.map(key=>quote(row[key])).join(','))].join('\r\n'));
+  }catch(error){next(error);}
+});
 
 router.patch('/payments/:id/status', async (req, res, next) => {
   try {
@@ -230,7 +259,8 @@ router.patch('/doctors/:id/profile', async (req, res, next) => {
   if (experienceYears !== null && (!Number.isFinite(experienceYears) || experienceYears < 0 || experienceYears > 80)) return res.status(400).json({ message: 'Enter valid years of experience.' });
   try {
     const hash = password ? await bcrypt.hash(password, 12) : null;
-    const result = await pool.query("UPDATE users SET email = $1, password_hash = COALESCE($2, password_hash), profile = profile || $3::jsonb, updated_at = now() WHERE id = $4 AND role = 'DOCTOR' AND COALESCE(metadata->>'retiredFromRoster', 'false') <> 'true' RETURNING id", [email, hash, JSON.stringify({ qualifications, languages, experienceYears, ...feePatch }), req.params.id]);
+    const adminPatch=Object.prototype.hasOwnProperty.call(req.body,'isAdmin')?{isAdmin:req.body.isAdmin===true || req.body.isAdmin==='true'}:{};
+    const result = await pool.query("UPDATE users SET email = $1, password_hash = COALESCE($2, password_hash), profile = profile || $3::jsonb, metadata=metadata || $5::jsonb, updated_at = now() WHERE id = $4 AND role = 'DOCTOR' AND COALESCE(metadata->>'retiredFromRoster', 'false') <> 'true' RETURNING id", [email, hash, JSON.stringify({ qualifications, languages, experienceYears, ...feePatch }), req.params.id,JSON.stringify(adminPatch)]);
     if (!result.rowCount) return res.status(404).json({ message: 'Doctor not found.' });
     res.json({ message: 'Doctor account and professional details saved.' });
   } catch (error) {

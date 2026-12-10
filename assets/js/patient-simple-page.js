@@ -23,6 +23,7 @@
     if (!value) return '-';
     return new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' }).format(new Date(value));
   }
+  const istDay=value=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(value));
 
   function loadingMarkup(label) {
     return `<div class="aura-loading aura-card aura-card--padded"><span class="aura-spinner" aria-hidden="true"></span><span>${label}</span></div>`;
@@ -78,7 +79,9 @@
 
   function appointmentCard(item) {
     const feedback = item.metadata?.feedback;
-    const canChange = isFutureAppointment(item);
+    const canCancel = !['COMPLETED','CANCELLED'].includes(item.status);
+    const patientAlreadyRescheduled=Number(item.metadata?.patientRescheduleCount || 0)>=1 || (item.metadata?.scheduleHistory || []).some(row=>String(row.rescheduledBy).toLowerCase()==='patient') || item.metadata?.rescheduledBy==='patient';
+    const canReschedule = canCancel && istDay(item.appointment_at)>istDay(new Date()) && !patientAlreadyRescheduled;
     const canComplete = item.status !== 'COMPLETED' && item.status !== 'CANCELLED';
     const isClosed = item.status === 'COMPLETED' || item.status === 'CANCELLED';
     const meetLink = item.metadata?.virtualMeeting?.meetLink || item.metadata?.virtualMeeting?.calendarEventId
@@ -93,13 +96,16 @@
           <div>
             <p class="text-sm font-bold text-[#b0004a]">${formatDate(item.appointment_at)}</p>
             <h3 class="mt-1 text-xl font-extrabold">${item.service_type}</h3>
-            <p class="text-[#5a4044]">${item.doctor_name ? 'Attended by '+item.doctor_name : 'Not yet attended'} - ${item.location || '-'}</p>
+            <p class="text-[#5a4044]">${item.doctor_name ? 'Booked with '+item.doctor_name : 'Doctor unavailable'} - ${item.location || '-'}</p>
+            ${(item.metadata?.scheduleHistory || []).map(row=>`<p class="mt-2 rounded bg-gray-100 px-3 py-2 text-sm text-gray-500 opacity-70" aria-disabled="true"><s>${formatDate(row.appointmentAt)}</s> · Rescheduled by ${row.rescheduledBy || 'staff'} · Previous schedule</p>`).join('')}
+            ${item.metadata?.rescheduledBy ? `<p class="mt-2 text-sm font-bold text-[#006a62]">Current schedule · Rescheduled by ${item.metadata.rescheduledBy}</p>` : ''}
             <p class="mt-3 inline-block rounded-full bg-[#edecff] px-3 py-1 text-sm font-bold">${item.status.replaceAll('_', ' ')}</p>
             ${meetLink ? isClosed
               ? `<button class="mt-3 inline-block cursor-not-allowed rounded-full border border-[#8e9b9a] px-4 py-2 text-sm font-bold text-[#6b7776] opacity-60" type="button" disabled title="Google Meet is unavailable for ${item.status.toLowerCase()} consultations">Join Google Meet</button>`
               : `<a class="mt-3 inline-block rounded-full border border-[#006a62] px-4 py-2 text-sm font-bold text-[#006a62]" href="${meetLink}" target="_blank" rel="noopener noreferrer">Join Google Meet</a>` : ''}
             ${item.metadata?.virtualMeeting?.mode === 'not_configured' ? '<p class="mt-3 text-sm text-[#5a4044]">Google Meet link will appear here after Calendar is configured.</p>' : ''}
             <p class="mt-2 text-sm font-bold text-[#006a62]">${paymentLabel}</p>
+            ${item.status==='CANCELLED' ? '<p class="mt-2 text-sm font-bold text-[#ba1a1a]">Cancelled · No refund</p>' : ''}
             ${feedback ? `<p class="mt-3 text-sm text-[#5a4044]">Feedback: ${'★'.repeat(feedback.rating)} ${feedback.comment || ''}</p>` : ''}
           </div>
           <div class="relative">
@@ -107,10 +113,10 @@
               <span class="material-symbols-outlined">more_vert</span>
             </button>
             <div class="absolute right-0 top-12 z-20 hidden min-w-56 overflow-hidden rounded-xl border border-[#e3bdc3] bg-white shadow-xl" data-appointment-menu="${item.id}">
-              <button class="${menuItemClass} text-[#ba1a1a] ${canChange ? '' : disabledClass}" data-appointment-cancel="${item.id}" ${canChange ? '' : 'disabled'} type="button">
-                <span class="material-symbols-outlined text-lg">event_busy</span>Cancel
+              <button class="${menuItemClass} text-[#ba1a1a] ${canCancel ? '' : disabledClass}" data-appointment-cancel="${item.id}" ${canCancel ? '' : 'disabled'} type="button">
+                <span class="material-symbols-outlined text-lg">event_busy</span>Cancel (no refund)
               </button>
-              ${canChange && !item.attended_by ? `<button class="${menuItemClass} ${canChange ? '' : disabledClass}" data-appointment-reschedule="${item.id}" ${canChange ? '' : 'disabled'} type="button">
+              ${canReschedule ? `<button class="${menuItemClass}" data-appointment-reschedule="${item.id}" type="button">
                 <span class="material-symbols-outlined text-lg">edit_calendar</span>Reschedule
               </button>` : ''}
               <button class="${menuItemClass} ${canComplete ? '' : disabledClass}" data-appointment-complete="${item.id}" ${canComplete ? '' : 'disabled'} type="button">
@@ -181,15 +187,15 @@
       }
     }));
     target.querySelectorAll('[data-appointment-cancel]').forEach((button) => button.addEventListener('click', async () => {
-      if (!confirm('Cancel this appointment?')) return;
+      if (!confirm('Cancel this appointment? No refund will be issued.')) return;
       await updateAppointmentStatus(button.dataset.appointmentCancel, 'CANCELLED');
     }));
     target.querySelectorAll('[data-appointment-complete]').forEach((button) => button.addEventListener('click', async () => updateAppointmentStatus(button.dataset.appointmentComplete, 'COMPLETED')));
     target.querySelectorAll('[data-appointment-reschedule]').forEach((button) => {
       const item = appointmentById(button.dataset.appointmentReschedule);
       button.addEventListener('click', () => {
-        const currentDate = new Date(item.appointment_at).toISOString().slice(0, 10);
-        openModal('Reschedule Appointment', item.service_type, `<input class="aura-field rounded-lg p-3" name="date" type="date" value="${currentDate}" required><select class="aura-field rounded-lg p-3" name="time">${['09:00 AM','09:30 AM','10:30 AM','01:00 PM','02:30 PM','04:00 PM','06:30 PM','07:00 PM','07:30 PM'].map((s) => `<option>${s}</option>`).join('')}</select><button class="aura-button" type="submit">Save Reschedule</button>`, async (event) => {
+        const currentDate = istDay(item.appointment_at);
+        openModal('Reschedule Appointment', item.service_type, `<input class="aura-field rounded-lg p-3" name="date" type="date" value="${currentDate}" required><select class="aura-field rounded-lg p-3" name="time" required></select><button class="aura-button" type="submit">Save Reschedule</button>`, async (event) => {
           event.preventDefault();
           const formData = new FormData(modalForm);
           try {
@@ -202,6 +208,15 @@
             actionMessage.textContent = error.message;
           }
         });
+        const dateInput=modalForm.elements.date,timeInput=modalForm.elements.time;
+        const loadSlots=async()=>{
+          timeInput.innerHTML='<option value="">Loading slots…</option>';
+          const response=await fetch(`/api/public/doctors/${encodeURIComponent(item.doctor_id)}/availability?date=${encodeURIComponent(dateInput.value)}`);
+          const data=await response.json();
+          timeInput.innerHTML=response.ok && data.slots?.length?data.slots.map(slot=>`<option>${slot}</option>`).join(''):'<option value="">No slots available</option>';
+          if(!response.ok)actionMessage.textContent=data.message || 'Unable to load slots.';
+        };
+        dateInput.addEventListener('change',loadSlots);loadSlots();
       });
     });
     target.querySelectorAll('[data-appointment-feedback]').forEach((button) => {

@@ -22,14 +22,15 @@ async function finalize(paymentId,providerPaymentId) {
     if(captured.status!=='captured' || captured.captured!==true)throw fail('Payment is awaiting confirmation. Please check your booking again shortly.',409);
     const booking=row.metadata.booking;
     if(!booking || !booking.consent)throw fail('Booking details are unavailable.',409);
-    doctor={id:null,display_name:'Sumohan Care clinical team',email:null};
+    doctor=(await client.query("SELECT id,display_name,email,profile FROM users WHERE id=$1 AND role='DOCTOR' AND status='ACTIVE'",[booking.doctorId || null])).rows[0];
     patient=(await client.query("SELECT * FROM users WHERE id=$1 AND role='PATIENT'",[row.patient_id])).rows[0];
     let appointmentAt,reviewReason;
     const {assertHospitalBookingSlot,bookingDeclaration,bookingHistoryMetadata}=require('./patient');
     try {
       if(!patient)throw fail('The patient is no longer available.',409);
-      await bookingDeclaration(booking,{...patient,display_name:booking.consent.patientName},{medicalConsent:true,accuracyConsent:true,declarationName:booking.consent.patientName},client);
-      appointmentAt=await assertHospitalBookingSlot(patient.id,booking.date,booking.time,null,client);
+      if(!doctor)throw fail('The selected doctor is no longer available.',409);
+      await bookingDeclaration(booking,{...patient,display_name:booking.consent.patientName},{medicalConsent:true,accuracyConsent:true,termsAccepted:booking.consent.bookingTerms?.accepted===true,declarationName:booking.consent.patientName},client);
+      appointmentAt=await assertHospitalBookingSlot(patient.id,booking.date,booking.time,null,client,doctor.id);
       if(captured.amount_refunded>0)reviewReason='Payment was partially refunded before booking confirmation.';
     } catch(error) {
       if(![400,409].includes(error.status))throw error;
@@ -38,7 +39,7 @@ async function finalize(paymentId,providerPaymentId) {
     let appointmentId=null;
     if(!reviewReason) {
       const appointment=await client.query(`INSERT INTO appointments (doctor_id,patient_id,appointment_at,service_type,status,location,notes,metadata,duration_minutes)
-        VALUES ($1,$2,$3,$4,'SCHEDULED','Sumohan Hospital, Shivamogga',$5::jsonb,$6::jsonb,15) RETURNING id`,[
+        VALUES ($1,$2,$3,$4,'SCHEDULED','Sumohan Hospital, Shivamogga',$5::jsonb,$6::jsonb,30) RETURNING id`,[
         doctor.id,patient.id,appointmentAt,booking.service,JSON.stringify({reason:booking.reason,otherReason:booking.otherReason || null}),
         JSON.stringify({source:'razorpay_booking',fee:Number(row.amount),paymentId:row.id,...bookingHistoryMetadata(booking,booking.consent)}),
       ]);
@@ -53,7 +54,7 @@ async function finalize(paymentId,providerPaymentId) {
   } catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
   if(created) {
     let meeting;
-    try {meeting=await createConsultationMeeting({appointmentId:result.appointmentId,appointmentAt:(await pool.query('SELECT appointment_at FROM appointments WHERE id=$1',[result.appointmentId])).rows[0].appointment_at,patient,doctor,serviceType:'Consultation',durationMinutes:15});}
+    try {meeting=await createConsultationMeeting({appointmentId:result.appointmentId,appointmentAt:(await pool.query('SELECT appointment_at FROM appointments WHERE id=$1',[result.appointmentId])).rows[0].appointment_at,patient,doctor,serviceType:'Consultation',durationMinutes:30});}
     catch(_){meeting={provider:'google_meet',mode:'failed',meetLink:null};}
     await pool.query("UPDATE appointments SET metadata=metadata || $1::jsonb WHERE id=$2",[JSON.stringify({virtualMeeting:meeting}),result.appointmentId]);
   }

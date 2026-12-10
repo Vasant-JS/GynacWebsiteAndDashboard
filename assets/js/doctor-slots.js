@@ -14,10 +14,19 @@
   const editorSave = document.getElementById('slot-editor-save');
   const editorClose = document.getElementById('slot-editor-close');
   const editorCancel = document.getElementById('slot-editor-cancel');
-  const SLOT_DURATION_MINUTES = 15;
+  const SLOT_DURATION_MINUTES = 30;
   let slotValues = [];
   let slotRanges = [];
   let selectedDateAvailability = null;
+  let weeklyRows = [];
+  let weeklySlotValues = [];
+  const weeklyList=document.getElementById('weekly-options-list'),weeklyDay=document.getElementById('weekly-day'),weeklyMessage=document.getElementById('weekly-message');
+  function renderWeekly(){
+    if(!weeklyList)return;
+    const rule=weeklyRows.find(row=>row.weekday===Number(weeklyDay.value));
+    const selected=new Set(rule?.is_available?rule.slots:[]);
+    weeklyList.innerHTML=weeklySlotValues.map(slot=>`<label class="rounded-lg border border-[#e3bdc3] px-3 py-2 font-bold"><input type="checkbox" value="${slot}" ${selected.has(slot)?'checked':''}> ${slot}</label>`).join('');
+  }
 
   function loadingMarkup(label) {
     return `<div class="aura-loading rounded-xl bg-white p-5"><span class="aura-spinner" aria-hidden="true"></span><span>${label}</span></div>`;
@@ -187,6 +196,7 @@
       const data = await response.json();
       if (!response.ok) throw new Error(data.message || 'Unable to load slots.');
       status.textContent = 'Connected to PostgreSQL';
+      weeklyRows=data.weekly || [];weeklySlotValues=data.defaultSlots || [];renderWeekly();
       if (!slotValues.length) slotValues = sortedUniqueSlots(data.defaultSlots || []);
       applyAvailability((data.availability || []).find((item) => item.date === date));
       renderAvailability(data.availability || []);
@@ -220,6 +230,24 @@
       message.textContent = error.message;
     }
   });
+  weeklyDay?.addEventListener('change',renderWeekly);
+  async function saveWeekly(isAvailable){
+    const slots=isAvailable?[...weeklyList.querySelectorAll('input:checked')].map(input=>input.value):[];
+    try{const response=await fetch('/api/doctor/weekly-availability',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({weekday:Number(weeklyDay.value),isAvailable,slots})});const data=await response.json();if(!response.ok)throw Error(data.message || 'Unable to save weekly availability.');weeklyMessage.textContent=isAvailable?'Weekly slots saved.':'Weekday marked unavailable.';await load();}
+    catch(error){weeklyMessage.textContent=error.message;}
+  }
+  document.getElementById('weekly-save')?.addEventListener('click',()=>saveWeekly(true));
+  document.getElementById('weekly-unavailable')?.addEventListener('click',()=>saveWeekly(false));
+  for(const [id,reason] of [['mark-day-unavailable','day_unavailable'],['mark-holiday','holiday']]){
+    document.getElementById(id)?.addEventListener('click',async()=>{
+      if(!dateInput.value){message.textContent='Choose a date first.';return;}
+      try{
+        const response=await fetch('/api/doctor/availability',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({date:dateInput.value,isAvailable:false,slots:[],reason})});
+        const result=await response.json();if(!response.ok)throw Error(result.message || 'Could not save unavailability.');
+        message.textContent=reason==='holiday'?'Holiday saved.':'Day marked unavailable.';await load();
+      }catch(error){message.textContent=error.message;}
+    });
+  }
 
   availableInput?.addEventListener('change', () => {
     const boxes = slotCheckboxes();

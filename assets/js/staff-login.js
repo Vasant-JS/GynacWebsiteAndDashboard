@@ -17,7 +17,7 @@
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.message || 'Login failed.');
-      if (data.user) localStorage.setItem(`auraSessionUser_${data.user.role}`, JSON.stringify(data.user));
+      if (data.user) localStorage.setItem(`auraSessionUser_${role}`, JSON.stringify(data.user));
       window.location.href = role === 'ADMIN' ? '/admin/dashboard.html' : '/doctor/dashboard.html';
     } catch (error) {
       message.textContent = error.message;

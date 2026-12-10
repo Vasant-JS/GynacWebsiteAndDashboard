@@ -43,6 +43,8 @@
         ['Dashboard', '/doctor/dashboard.html', 'grid_view'],
         ['Patient Registry', '/doctor/patients.html', 'group'],
         ['Consultations / Schedule', '/doctor/schedule.html', 'calendar_clock'],
+        ['Availability', '/doctor/slots.html', 'event_available'],
+        ['My Commercials', '/doctor/commercials.html', 'payments'],
         ['Prescriptions & Pharmacy', '/doctor/prescription.html', 'prescriptions'],
       ],
       mobile: [
@@ -52,6 +54,7 @@
         ['Cases', '/doctor/patients.html?view=case-sheets', 'description'],
         ['Rx', '/doctor/prescription.html', 'prescriptions'],
         ['Slots', '/doctor/slots.html', 'event_available'],
+        ['Commercials', '/doctor/commercials.html', 'payments'],
       ],
     },
     admin: {

@@ -5,6 +5,7 @@ const multer = require('multer');
 const { pool, isDbUnavailable } = require('./db');
 const { createConsultationMeeting } = require('./meeting');
 const { changeAppointment } = require('./appointment-changes');
+const bookingPolicy = require('./booking-policy');
 const categories = require('../assets/consultation-categories.json');
 
 const router = express.Router();
@@ -179,19 +180,10 @@ async function getPatientAppointment(req, appointmentId) {
 }
 
 async function assertSlotAvailable(doctorId, date, time, excludeAppointmentId, db = pool) {
-  const time24 = to24HourTime(time);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !time24) {
-    const error = new Error('A valid date and slot are required.');
-    error.status = 400;
-    throw error;
-  }
-  assertFutureSlot(date, time);
-  if(!DEFAULT_SLOTS.includes(time))throw Object.assign(new Error('Choose a hospital consultation time.'),{status:400});
-  const appointmentAt = date+'T'+time24+'+05:30';
-  return appointmentAt;
+  return bookingPolicy.assertBookable(doctorId,date,time,excludeAppointmentId,db);
 }
-async function assertHospitalBookingSlot(patientId,date,time,excludeAppointmentId,db){
-  const appointmentAt=await assertSlotAvailable(null,date,time);
+async function assertHospitalBookingSlot(patientId,date,time,excludeAppointmentId,db,doctorId){
+  const appointmentAt=await assertSlotAvailable(doctorId,date,time,excludeAppointmentId,db);
   await db.query('SELECT id FROM users WHERE id=$1 FOR UPDATE',[patientId]);
   const duplicate=await db.query("SELECT id FROM appointments WHERE patient_id=$1 AND appointment_at=$2::timestamptz AND status<>'CANCELLED' AND ($3::uuid IS NULL OR id<>$3::uuid)",[patientId,appointmentAt,excludeAppointmentId || null]);
   if(duplicate.rowCount)throw Object.assign(new Error('You already have a consultation booked at this time.'),{status:409});
@@ -207,7 +199,7 @@ router.get('/dashboard', async (req, res, next) => {
         `
           SELECT a.*, d.display_name AS doctor_name, d.profile AS doctor_profile
           FROM appointments a
-          LEFT JOIN users d ON d.id = a.attended_by
+          LEFT JOIN users d ON d.id = a.doctor_id
           WHERE a.patient_id = $1
             AND a.appointment_at >= now()
             AND a.status NOT IN ('CANCELLED', 'COMPLETED')
@@ -220,7 +212,7 @@ router.get('/dashboard', async (req, res, next) => {
         `
           SELECT a.id, a.appointment_at, a.service_type, a.status, a.metadata, d.display_name AS doctor_name
           FROM appointments a
-          LEFT JOIN users d ON d.id = a.attended_by
+          LEFT JOIN users d ON d.id = a.doctor_id
           WHERE a.patient_id = $1
             AND (a.appointment_at < now() OR a.status = 'COMPLETED')
             AND a.status <> 'CANCELLED'
@@ -271,11 +263,11 @@ router.get('/appointments', async (req, res, next) => {
     if (!patient) return res.status(404).json({ message: 'Patient record not found in database.' });
     const result = await pool.query(
       `
-        SELECT a.id, a.appointment_at, a.service_type, a.status, a.location, a.metadata,
+        SELECT a.id, a.doctor_id, a.appointment_at, a.service_type, a.status, a.location, a.metadata,
                d.display_name AS doctor_name,
                p.id AS payment_id, p.amount AS payment_amount, p.currency AS payment_currency, p.status AS payment_status
         FROM appointments a
-        LEFT JOIN users d ON d.id = a.attended_by
+        LEFT JOIN users d ON d.id = a.doctor_id
         LEFT JOIN LATERAL (
           SELECT id, amount, currency, status FROM payments
           WHERE appointment_id = a.id
@@ -313,7 +305,7 @@ router.patch('/appointments/:id/reschedule', async (req, res, next) => {
     const { appointment } = await getPatientAppointment(req, req.params.id);
     if (!appointment) return res.status(404).json({ message: 'Appointment not found.' });
     if (appointment.status === 'CANCELLED') return res.status(409).json({ message: 'Cancelled appointments cannot be rescheduled.' });
-    const updated = await changeAppointment(appointment.id,'PATIENT',appointment.patient_id,{status:'SCHEDULED',prepareTime:(item,client)=>assertHospitalBookingSlot(item.patient_id,String(req.body.date || '').trim(),String(req.body.time || '').trim(),item.id,client)});
+    const updated = await changeAppointment(appointment.id,'PATIENT',appointment.patient_id,{status:'SCHEDULED',prepareTime:(item,client)=>assertHospitalBookingSlot(item.patient_id,String(req.body.date || '').trim(),String(req.body.time || '').trim(),item.id,client,item.doctor_id)});
     res.json({ appointment: updated });
   } catch (error) {
     if (isDbUnavailable(error)) return res.status(503).json({ message: 'PostgreSQL is not connected.', detail: error.code });
@@ -528,7 +520,7 @@ router.delete('/documents/:id', async (req, res, next) => {
 
 router.get('/booking', (req, res) => {
   const booking = req.session.booking || {};
-  res.json({ booking: { ...booking, doctorId:null, service: booking.service || serviceForReason(booking.reason) } });
+  res.json({ booking: { ...booking, service: booking.service || serviceForReason(booking.reason) } });
 });
 
 router.get('/booking/doctors', async (_req, res, next) => {
@@ -542,7 +534,15 @@ router.get('/booking/doctors', async (_req, res, next) => {
 
 router.get('/booking/availability', async (req, res, next) => {
   try {
-    res.json({defaultSlots:DEFAULT_SLOTS,availability:[],booked:[],bookingMode:'HOSPITAL_QUEUE'});
+    const doctorId=String(req.query.doctorId || req.session.booking?.doctorId || '');
+    if(!/^[0-9a-f-]{36}$/i.test(doctorId))return res.status(400).json({message:'Choose a doctor first.'});
+    const {start,end}=monthBounds(req.query.month);
+    const rows=await pool.query('SELECT available_date::text AS date,is_available,slots FROM doctor_availability WHERE doctor_id=$1 AND available_date >= $2::date AND available_date < $3::date',[doctorId,start,end]);
+    const [weekly,booked]=await Promise.all([
+      pool.query('SELECT weekday,is_available,slots FROM doctor_weekly_availability WHERE doctor_id=$1 ORDER BY weekday',[doctorId]),
+      pool.query("SELECT to_char(appointment_at AT TIME ZONE 'Asia/Kolkata','YYYY-MM-DD') AS date,to_char(appointment_at AT TIME ZONE 'Asia/Kolkata','HH12:MI AM') AS slot FROM appointments WHERE doctor_id=$1 AND appointment_at >= $2::date AND appointment_at < ($3::date + interval '1 day') AND status<>'CANCELLED'",[doctorId,start,end]),
+    ]);
+    res.json({defaultSlots:[],availability:rows.rows,weekly:weekly.rows,booked:booked.rows,bookingMode:'DOCTOR_SCHEDULE'});
   } catch (error) {
     if (isDbUnavailable(error)) return res.status(503).json({ message: 'PostgreSQL is not connected.', detail: error.code });
     next(error);
@@ -569,7 +569,7 @@ router.post('/booking/reason', async (req, res, next) => {
       if (!previous.rowCount) return res.status(400).json({ message: 'Previous consultation is not available for this patient.' });
     } else if (consultationType === 'FOLLOW_UP' && !previousCaseReference) return res.status(400).json({ message: 'Choose a previous consultation or enter a hospital case reference for follow-up.' });
   } catch (error) { return next(error); }
-  req.session.booking = { ...(req.session.booking || {}), service, reason, otherReason, consultationType, previousAppointmentId, previousCaseReference, doctorId: null, consent: null, paymentId: null };
+  req.session.booking = { ...(req.session.booking || {}), service, reason, otherReason, consultationType, previousAppointmentId, previousCaseReference, doctorId: doctorId || null, consent: null, paymentId: null };
   res.json({ redirectTo: '/patient/book-slot.html', booking: req.session.booking });
 });
 
@@ -578,12 +578,15 @@ router.post('/booking/details', (req, res) => {
   const reason = String(req.body.reason || '').trim();
   const otherReason = String(req.body.otherReason || '').trim();
   const doctorId = String(req.body.doctorId || '').trim();
+  const previousDoctorId=req.session.booking?.doctorId || null;
+  const selectedDoctorId=Object.prototype.hasOwnProperty.call(req.body,'doctorId') ? doctorId || null : previousDoctorId;
   req.session.booking = {
     ...(req.session.booking || {}),
     ...(service ? { service } : {}),
     ...(reason ? { reason } : {}),
     ...(Object.prototype.hasOwnProperty.call(req.body, 'otherReason') ? { otherReason } : {}),
-    doctorId: null,
+    doctorId: selectedDoctorId,
+    ...(selectedDoctorId !== previousDoctorId ? {date:null,time:null,paymentId:null} : {}),
   };
   res.json({ booking: req.session.booking });
 });
@@ -592,8 +595,10 @@ router.post('/booking/slot', (req, res) => {
   try {
     const date = String(req.body.date || '').trim();
     const time = String(req.body.time || '').trim();
-    assertFutureSlot(date, time);
-    req.session.booking = { ...(req.session.booking || {}), doctorId:null, date, time, paymentId: null };
+    bookingPolicy.assertBookingDate(date);
+    bookingPolicy.appointmentAt(date,time);
+    if(!req.session.booking?.doctorId)return res.status(400).json({message:'Choose a doctor first.'});
+    req.session.booking = { ...(req.session.booking || {}), date, time, paymentId: null };
     res.json({ booking: req.session.booking });
   } catch (error) {
     res.status(error.status || 400).json({ message: error.message });
@@ -617,10 +622,8 @@ async function bookingContext(req, body = {}) {
     error.status = 404;
     throw error;
   }
-  booking.doctorId=null;
-  const fee=Number(process.env.HOSPITAL_CONSULTATION_FEE || 800);
-  if(!Number.isFinite(fee)||fee<=0)throw Object.assign(new Error('Hospital consultation fee is not configured.'),{status:503});
-  const doctor={id:null,display_name:'Sumohan Care clinical team',email:null,profile:{consultationFee:fee}};
+  const doctor=(await pool.query("SELECT id,display_name,email,profile FROM users WHERE id=$1 AND role='DOCTOR' AND status='ACTIVE'",[booking.doctorId || null])).rows[0];
+  if(!doctor)throw Object.assign(new Error('Choose an active doctor before payment.'),{status:400});
   const appointmentAt = await assertSlotAvailable(doctor.id, booking.date, booking.time);
   const serviceType = booking.service || serviceForReason(booking.reason);
   const amount = Number(doctor.profile?.consultationFee || 800);
@@ -631,6 +634,7 @@ router.post('/booking/payment', async (req, res, next) => {
   if (require('./razorpay').provider() !== 'demo') return res.status(409).json({message:'Demo payment is disabled. Use the configured checkout.'});
   try {
     const { booking, patient, doctor, serviceType, amount } = await bookingContext(req, req.body);
+    const consent=await bookingDeclaration(booking,patient,req.body,pool);
     const payment = await pool.query(
       `
         INSERT INTO payments (appointment_id, patient_id, amount, currency, status, metadata)
@@ -651,6 +655,7 @@ router.post('/booking/payment', async (req, res, next) => {
             service: serviceType,
             reason: booking.reason,
             otherReason: booking.otherReason || null,
+            consent,
           },
         }),
       ],
@@ -667,6 +672,7 @@ router.post('/booking/payment', async (req, res, next) => {
 async function bookingDeclaration(booking, patient, body, client) {
   const invalid = message => Object.assign(new Error(message), { status: 400 });
   if (body.medicalConsent !== true || body.accuracyConsent !== true) throw invalid('Please acknowledge both patient declarations before booking.');
+  if (body.termsAccepted !== true) throw invalid('Please read and accept the booking terms, including the no-refund policy.');
   const patientName = String(body.declarationName || '').trim();
   if (!patientName || patientName.length > 200 || patientName.toLowerCase() !== patient.display_name.trim().toLowerCase()) throw invalid('Declaration name must match the registered patient name.');
   if (!categories.includes(booking.service)) throw invalid('Choose a consultation category again.');
@@ -678,7 +684,8 @@ async function bookingDeclaration(booking, patient, body, client) {
       if (!previous.rowCount) throw invalid('Previous consultation is not available for this patient.');
     } else if (!String(booking.previousCaseReference || '').trim() || String(booking.previousCaseReference).length > 120) throw invalid('Choose a previous consultation or enter a hospital case reference for follow-up.');
   }
-  return { medicalInformation: true, informationAccuracy: true, patientName, declaredAt: new Date().toISOString(), policyVersion: '2026-10-14' };
+  const declaredAt=new Date().toISOString();
+  return { medicalInformation: true, informationAccuracy: true, patientName, declaredAt, policyVersion: '2026-10-14', bookingTerms: { accepted: true, acceptedAt: declaredAt, version: '2026-12-10', patientRescheduleLimit: 1, patientRescheduleCutoff: 'Night before appointment in Asia/Kolkata', cancellation: 'Open appointment anytime; no refund' } };
 }
 
 function bookingHistoryMetadata(booking, consent) {
@@ -698,7 +705,7 @@ router.patch('/booking/payment/:id/pay-and-book', async (req, res, next) => {
     client = await pool.connect();
     await client.query('BEGIN');
     const consent = await bookingDeclaration(booking, patient, req.body, client);
-    const appointmentAt = await assertHospitalBookingSlot(patient.id, booking.date, booking.time, null, client);
+    const appointmentAt = await assertHospitalBookingSlot(patient.id, booking.date, booking.time, null, client, doctor.id);
     const paid = await client.query(
       `
         UPDATE payments
@@ -728,8 +735,8 @@ router.patch('/booking/payment/:id/pay-and-book', async (req, res, next) => {
 
     const appointment = await client.query(
       `
-        INSERT INTO appointments (doctor_id, patient_id, appointment_at, service_type, status, location, notes, metadata)
-        VALUES ($1, $2, $3::timestamptz, $4, 'SCHEDULED', $5, $6::jsonb, $7::jsonb)
+        INSERT INTO appointments (doctor_id, patient_id, appointment_at, service_type, status, location, notes, metadata, duration_minutes)
+        VALUES ($1, $2, $3::timestamptz, $4, 'SCHEDULED', $5, $6::jsonb, $7::jsonb, 30)
         RETURNING *
       `,
       [
@@ -770,14 +777,14 @@ router.post('/booking/confirm', async (req, res, next) => {
   if (require('./razorpay').provider() === 'razorpay') return res.status(409).json({message:'Complete secure checkout to confirm this booking.'});
   let client;
   try {
-    if (req.body.medicalConsent !== true || req.body.accuracyConsent !== true) return res.status(400).json({ message: 'Please acknowledge both patient declarations before booking.' });
+    if (req.body.medicalConsent !== true || req.body.accuracyConsent !== true || req.body.termsAccepted !== true) return res.status(400).json({ message: 'Please acknowledge both patient declarations and accept the booking terms before booking.' });
     const { booking, patient, doctor, serviceType } = await bookingContext(req, req.body);
     client = await pool.connect();
     await client.query('BEGIN');
     const consent = await bookingDeclaration(booking, patient, req.body, client);
-    const appointmentAt = await assertHospitalBookingSlot(patient.id, booking.date, booking.time, null, client);
+    const appointmentAt = await assertHospitalBookingSlot(patient.id, booking.date, booking.time, null, client, doctor.id);
     const saved = await client.query(`INSERT INTO appointments (doctor_id, patient_id, appointment_at, service_type, status, location, notes, metadata, duration_minutes)
-      VALUES ($1, $2, $3::timestamptz, $4, 'SCHEDULED', 'Sumohan Hospital, Shivamogga', $5::jsonb, $6::jsonb, 15) RETURNING *`,
+      VALUES ($1, $2, $3::timestamptz, $4, 'SCHEDULED', 'Sumohan Hospital, Shivamogga', $5::jsonb, $6::jsonb, 30) RETURNING *`,
       [doctor.id, patient.id, appointmentAt, serviceType, JSON.stringify({ reason: booking.reason, otherReason: booking.otherReason || null }), JSON.stringify({ source: 'patient_booking_flow', ...bookingHistoryMetadata(booking, consent), paymentStatus: 'NOT_COLLECTED' })]);
     const appointment = saved.rows[0];
     if (booking.documentIds?.length) await client.query("UPDATE medical_documents SET appointment_id = $1 WHERE id = ANY($2::uuid[]) AND patient_id = $3 AND appointment_id IS NULL AND status <> 'DELETED'", [appointment.id, booking.documentIds, patient.id]);
