@@ -24,7 +24,7 @@
   function renderWeekly(){
     if(!weeklyList)return;
     const rule=weeklyRows.find(row=>row.weekday===Number(weeklyDay.value));
-    const selected=new Set(rule?.is_available?rule.slots:[]);
+    const selected=new Set(rule ? (rule.is_available ? rule.slots : []) : weeklySlotValues);
     weeklyList.innerHTML=weeklySlotValues.map(slot=>`<label class="rounded-lg border border-[#e3bdc3] px-3 py-2 font-bold"><input type="checkbox" value="${slot}" ${selected.has(slot)?'checked':''}> ${slot}</label>`).join('');
   }
 
@@ -152,11 +152,13 @@
 
   function applyAvailability(item) {
     selectedDateAvailability = item || null;
+    const weeklyRule = weeklyRows.find((row) => row.weekday === new Date(`${dateInput.value}T00:00:00Z`).getUTCDay());
+    slotValues = sortedUniqueSlots(weeklySlotValues);
     if (item?.slots?.length) slotValues = sortedUniqueSlots(item.slots);
     slotRanges = rangesFromAvailability(item);
     slotValues = slotRanges.map((range) => range.start);
-    const checkedSlots = item?.is_available === false ? [] : item?.slots?.length ? sortedUniqueSlots(item.slots) : slotValues;
-    if (availableInput) availableInput.checked = item?.is_available !== false && checkedSlots.length > 0;
+    const checkedSlots = item ? (item.is_available ? sortedUniqueSlots(item.slots) : []) : weeklyRule ? (weeklyRule.is_available ? sortedUniqueSlots(weeklyRule.slots) : []) : slotValues;
+    if (availableInput) availableInput.checked = checkedSlots.length > 0;
     renderSlotOptions(checkedSlots);
   }
 

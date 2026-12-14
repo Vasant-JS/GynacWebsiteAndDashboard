@@ -39,3 +39,22 @@ test('weekly availability applies when there is no date exception', async () => 
   } };
   assert.deepEqual(await policy.availableSlots('doctor',day(1),fake),['09:00 AM']);
 });
+
+test('standard slots are available when the doctor has saved no schedule rule', async () => {
+  const fake = { query: async sql => {
+    if (sql.includes('FROM users')) return { rowCount: 1, rows: [{ id: 'doctor' }] };
+    return { rowCount: 0, rows: [] };
+  } };
+  assert.deepEqual(await policy.availableSlots('doctor', day(1), fake), policy.defaultSlots);
+  await assert.doesNotReject(policy.assertBookable('doctor', day(1), '09:00 AM', null, fake));
+});
+
+test('explicit weekly unavailability overrides the default slots', async () => {
+  const fake = { query: async sql => {
+    if (sql.includes('FROM users')) return { rowCount: 1, rows: [{ id: 'doctor' }] };
+    if (sql.includes('FROM doctor_weekly_availability')) return { rowCount: 1, rows: [{ is_available: false, slots: [] }] };
+    return { rowCount: 0, rows: [] };
+  } };
+  assert.deepEqual(await policy.availableSlots('doctor', day(1), fake), []);
+  await assert.rejects(policy.assertBookable('doctor', day(1), '09:00 AM', null, fake), /unavailable/);
+});

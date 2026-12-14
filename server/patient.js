@@ -542,7 +542,7 @@ router.get('/booking/availability', async (req, res, next) => {
       pool.query('SELECT weekday,is_available,slots FROM doctor_weekly_availability WHERE doctor_id=$1 ORDER BY weekday',[doctorId]),
       pool.query("SELECT to_char(appointment_at AT TIME ZONE 'Asia/Kolkata','YYYY-MM-DD') AS date,to_char(appointment_at AT TIME ZONE 'Asia/Kolkata','HH12:MI AM') AS slot FROM appointments WHERE doctor_id=$1 AND appointment_at >= $2::date AND appointment_at < ($3::date + interval '1 day') AND status<>'CANCELLED'",[doctorId,start,end]),
     ]);
-    res.json({defaultSlots:[],availability:rows.rows,weekly:weekly.rows,booked:booked.rows,bookingMode:'DOCTOR_SCHEDULE'});
+    res.json({defaultSlots:bookingPolicy.defaultSlots,availability:rows.rows,weekly:weekly.rows,booked:booked.rows,bookingMode:'DOCTOR_SCHEDULE'});
   } catch (error) {
     if (isDbUnavailable(error)) return res.status(503).json({ message: 'PostgreSQL is not connected.', detail: error.code });
     next(error);

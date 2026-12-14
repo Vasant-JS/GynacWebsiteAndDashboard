@@ -46,7 +46,7 @@ async function availableSlots(doctorId, date, db = pool) {
     db.query("SELECT to_char(appointment_at AT TIME ZONE 'Asia/Kolkata','HH12:MI AM') AS slot FROM appointments WHERE doctor_id=$1 AND (appointment_at AT TIME ZONE 'Asia/Kolkata')::date=$2::date AND status<>'CANCELLED'", [doctorId, date]),
   ]);
   const selectedRule=rule.rows[0] || weekly.rows[0];
-  const base = selectedRule?.is_available ? selectedRule.slots : [];
+  const base = selectedRule ? (selectedRule.is_available ? selectedRule.slots : []) : defaultSlots;
   const occupied = new Set(booked.rows.map(row => row.slot));
   return base.filter(slot => defaultSlots.includes(slot) && !occupied.has(slot) && (() => { try { appointmentAt(date, slot); return true; } catch (_) { return false; } })());
 }
@@ -58,7 +58,7 @@ async function assertBookable(doctorId, date, slot, excludeId, db = pool, patien
   const rule = await db.query('SELECT is_available,slots FROM doctor_availability WHERE doctor_id=$1 AND available_date=$2::date', [doctorId, date]);
   const weekly=rule.rowCount ? null : await db.query('SELECT is_available,slots FROM doctor_weekly_availability WHERE doctor_id=$1 AND weekday=$2',[doctorId,weekday(date)]);
   const selectedRule=rule.rows[0] || weekly?.rows[0];
-  if (!selectedRule?.is_available || !selectedRule.slots.includes(slot)) throw fail('This doctor is unavailable at the selected time.', 409);
+  if (selectedRule ? (!selectedRule.is_available || !selectedRule.slots.includes(slot)) : !defaultSlots.includes(slot)) throw fail('This doctor is unavailable at the selected time.', 409);
   const conflict = await db.query("SELECT id FROM appointments WHERE doctor_id=$1 AND appointment_at < ($2::timestamptz + interval '30 minutes') AND appointment_at + (COALESCE(duration_minutes,15) * interval '1 minute') > $2::timestamptz AND status<>'CANCELLED' AND ($3::uuid IS NULL OR id<>$3::uuid) LIMIT 1", [doctorId, at, excludeId || null]);
   if (conflict.rowCount) throw fail('This doctor’s slot has already been booked.', 409);
   return at;

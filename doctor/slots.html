@@ -18,8 +18,8 @@
       <section class="aura-page">
         <p class="aura-eyebrow" id="schedule-status">Loading availability...</p>
         <h1 class="aura-title">Slot Management</h1>
-        <p class="aura-subtitle">Choose a date, keep the slot list intact, and uncheck only the date/time combinations patients should not book.</p>
-        <section class="aura-card aura-card--padded mt-8" aria-labelledby="weekly-heading"><h2 class="text-2xl font-extrabold" id="weekly-heading">Weekly availability</h2><p class="mt-2">Enable 30-minute slots for each weekday. Date exceptions below override this weekly plan.</p><label class="block mt-4 font-bold" for="weekly-day">Day of week</label><select class="aura-field mt-2 p-3" id="weekly-day"><option value="0">Sunday</option><option value="1">Monday</option><option value="2">Tuesday</option><option value="3">Wednesday</option><option value="4">Thursday</option><option value="5">Friday</option><option value="6">Saturday</option></select><div class="mt-4 flex flex-wrap gap-3" id="weekly-options-list"></div><div class="mt-4 flex flex-wrap gap-3"><button class="aura-button" id="weekly-save" type="button">Save Weekly Slots</button><button class="aura-button" id="weekly-unavailable" type="button">Mark Weekday Unavailable</button></div><p class="mt-3" id="weekly-message" role="status"></p></section>
+        <p class="aura-subtitle">All standard 30-minute slots are available by default. Uncheck slots or mark days unavailable when needed.</p>
+        <section class="aura-card aura-card--padded mt-8" aria-labelledby="weekly-heading"><h2 class="text-2xl font-extrabold" id="weekly-heading">Weekly availability</h2><p class="mt-2">Every weekday uses the standard slots unless you save a change here. Date exceptions below override the weekly plan.</p><label class="block mt-4 font-bold" for="weekly-day">Day of week</label><select class="aura-field mt-2 p-3" id="weekly-day"><option value="0">Sunday</option><option value="1">Monday</option><option value="2">Tuesday</option><option value="3">Wednesday</option><option value="4">Thursday</option><option value="5">Friday</option><option value="6">Saturday</option></select><div class="mt-4 flex flex-wrap gap-3" id="weekly-options-list"></div><div class="mt-4 flex flex-wrap gap-3"><button class="aura-button" id="weekly-save" type="button">Save Weekly Slots</button><button class="aura-button" id="weekly-unavailable" type="button">Mark Weekday Unavailable</button></div><p class="mt-3" id="weekly-message" role="status"></p></section>
 
         <form class="aura-card aura-card--padded mt-8" id="availability-form">
           <div class="grid gap-4 lg:grid-cols-[260px_1fr]">
@@ -101,7 +101,7 @@
   </div>
 
   <nav class="aura-mobile-nav"></nav>
-  <script src="/assets/js/doctor-page.js?v=20261112-shell"></script><script src="/assets/js/doctor-slots.js?v=202609066"></script>
+  <script src="/assets/js/doctor-page.js?v=20261112-shell"></script><script src="/assets/js/doctor-slots.js?v=20261214-default"></script>
   <script src="/assets/js/aura-sidebar.js?v=20261112-shell"></script>
 </body>
 </html>
