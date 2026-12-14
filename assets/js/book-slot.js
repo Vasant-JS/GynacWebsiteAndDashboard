@@ -170,9 +170,11 @@
     for (let day = 1; day <= days; day += 1) {
       const date = new Date(currentMonth.getFullYear(), currentMonth.getMonth(), day);
       const value = ymd(date);
-      const available = !isPastDate(value) && slotsFor(value).length > 0;
+      const inBookingWindow = !isPastDate(value);
+      const available = inBookingWindow && slotsFor(value).length > 0;
+      const selectable = inBookingWindow && Boolean(doctorSelect.value);
       const active = selectedDate === value;
-      dateGrid.insertAdjacentHTML('beforeend', `<button class="h-11 rounded-lg font-bold ${active ? 'bg-[#b0004a] text-white' : available ? 'hover:bg-[#edecff]' : 'text-[#b9b6d8]'}" data-date="${value}" ${available ? '' : 'disabled'} type="button">${day}</button>`);
+      dateGrid.insertAdjacentHTML('beforeend', `<button class="h-11 rounded-lg font-bold ${active ? 'bg-[#b0004a] text-white' : available ? 'hover:bg-[#edecff]' : selectable ? 'text-[#5a4044] hover:bg-[#edecff]' : 'text-[#b9b6d8]'}" data-date="${value}" aria-label="${value}${available ? ', slots available' : selectable ? ', no slots available' : ''}" ${selectable ? '' : 'disabled'} type="button">${day}${available ? '<span class="block h-1 w-1 rounded-full bg-[#b0004a] mx-auto" aria-hidden="true"></span>' : ''}</button>`);
     }
     dateGrid.querySelectorAll('[data-date]').forEach((button) => button.addEventListener('click', () => {
       selectedDate = button.dataset.date;
@@ -186,7 +188,7 @@
 
   function renderSlots() {
     const slots = selectedDate ? slotsFor(selectedDate) : [];
-    slotsContainer.innerHTML = slots.length ? slots.map((slot) => `<button class="rounded-lg border border-[#e3bdc3] px-5 py-3 text-lg font-bold ${selectedSlot === slot ? 'border-[#b0004a] bg-[#81f3e5]' : 'bg-white'}" data-slot="${slot}" type="button">${slot}</button>`).join('') : '<p class="text-[#5a4044]">No future slots available for this date. Please choose a later date.</p>';
+    slotsContainer.innerHTML = slots.length ? slots.map((slot) => `<button class="rounded-lg border border-[#e3bdc3] px-5 py-3 text-lg font-bold ${selectedSlot === slot ? 'border-[#b0004a] bg-[#81f3e5]' : 'bg-white'}" data-slot="${slot}" type="button">${slot}</button>`).join('') : `<p class="text-[#5a4044]">${!doctorSelect.value ? 'Choose a doctor to see appointment times.' : !selectedDate ? 'Select a date to view appointment times.' : 'This doctor has no available slots on this date. Please choose another date or doctor.'}</p>`;
     slotsContainer.querySelectorAll('[data-slot]').forEach((button) => button.addEventListener('click', async () => {
       selectedSlot = button.dataset.slot;
       resetBookingButton();
