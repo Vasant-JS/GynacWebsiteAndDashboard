@@ -81,6 +81,21 @@ test('database-backed case history, booking, contact and access controls', async
       return { status: response.status, data: await response.json() };
     }
     const caseUrl = `/api/doctor/appointments/${ids.appointment}/case-history`;
+    const customDay = futureDate(3);
+    const customWeekday = new Date(`${customDay}T00:00:00Z`).getUTCDay();
+    assert.equal((await request('/api/doctor/weekly-availability','DOCTOR','POST',{weekday:customWeekday,isAvailable:true,slots:['08:15 AM']})).status,400);
+    assert.equal((await request('/api/doctor/weekly-availability','DOCTOR','POST',{weekday:customWeekday,isAvailable:true,slots:['08:00 AM']})).status,200);
+    assert.deepEqual((await request(`/api/public/doctors/${ids.doctor}/availability?date=${customDay}`,null)).data.slots,['08:00 AM']);
+    assert.equal((await request('/api/doctor/weekly-availability','DOCTOR','POST',{weekday:customWeekday,isAvailable:false,slots:[]})).status,200);
+    assert.deepEqual((await request(`/api/public/doctors/${ids.doctor}/availability?date=${customDay}`,null)).data.slots,[]);
+    assert.equal((await request('/api/doctor/weekly-availability','DOCTOR','POST',{weekday:customWeekday,isAvailable:true,slots:['08:00 AM']})).status,200);
+    const customMonth=customDay.slice(0,7);
+    const patientAvailability=await request(`/api/patient/booking/availability?month=${customMonth}&doctorId=${ids.doctor}`,'PATIENT');
+    assert.equal(patientAvailability.status,200);
+    assert.deepEqual(patientAvailability.data.weekly.find(row=>row.weekday===customWeekday).slots,['08:00 AM']);
+    const customDate=futureDate(4);
+    assert.equal((await request('/api/doctor/availability','DOCTOR','POST',{date:customDate,isAvailable:true,slots:['08:00 AM'],slotRanges:[{start:'08:00 AM',end:'08:30 AM'}]})).status,200);
+    assert.deepEqual((await request(`/api/public/doctors/${ids.doctor}/availability?date=${customDate}`,null)).data.slots,['08:00 AM']);
     assert.equal((await request(caseUrl, null)).status, 401);
     assert.equal((await request(caseUrl, 'OUTSIDER')).status, 404);
     assert.equal((await request(caseUrl)).data.sheet, null);

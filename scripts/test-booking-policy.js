@@ -58,3 +58,16 @@ test('explicit weekly unavailability overrides the default slots', async () => {
   assert.deepEqual(await policy.availableSlots('doctor', day(1), fake), []);
   await assert.rejects(policy.assertBookable('doctor', day(1), '09:00 AM', null, fake), /unavailable/);
 });
+
+test('a doctor can replace default times with a custom 30-minute weekday slot', async () => {
+  const fake = { query: async sql => {
+    if (sql.includes('FROM users')) return { rowCount: 1, rows: [{ id: 'doctor' }] };
+    if (sql.includes('FROM doctor_weekly_availability')) return { rowCount: 1, rows: [{ is_available: true, slots: ['08:00 AM'] }] };
+    return { rowCount: 0, rows: [] };
+  } };
+  assert.deepEqual(await policy.availableSlots('doctor', day(1), fake), ['08:00 AM']);
+  await assert.doesNotReject(policy.assertBookable('doctor', day(1), '08:00 AM', null, fake));
+  await assert.rejects(policy.assertBookable('doctor', day(1), '09:00 AM', null, fake), /unavailable/);
+  assert.equal(policy.validSlot('08:15 AM'), false);
+  assert.equal(policy.validSlot('11:30 PM'), false);
+});

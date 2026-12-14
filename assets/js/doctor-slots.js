@@ -20,12 +20,20 @@
   let selectedDateAvailability = null;
   let weeklyRows = [];
   let weeklySlotValues = [];
-  const weeklyList=document.getElementById('weekly-options-list'),weeklyDay=document.getElementById('weekly-day'),weeklyMessage=document.getElementById('weekly-message');
+  const weeklyList=document.getElementById('weekly-options-list'),weeklyMessage=document.getElementById('weekly-message');
+  const weekdayNames=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
   function renderWeekly(){
     if(!weeklyList)return;
-    const rule=weeklyRows.find(row=>row.weekday===Number(weeklyDay.value));
-    const selected=new Set(rule ? (rule.is_available ? rule.slots : []) : weeklySlotValues);
-    weeklyList.innerHTML=weeklySlotValues.map(slot=>`<label class="rounded-lg border border-[#e3bdc3] px-3 py-2 font-bold"><input type="checkbox" value="${slot}" ${selected.has(slot)?'checked':''}> ${slot}</label>`).join('');
+    weeklyList.innerHTML=weekdayNames.map((name,weekday)=>{
+      const rule=weeklyRows.find(row=>row.weekday===weekday);
+      const selected=new Set(rule ? (rule.is_available ? rule.slots : []) : weeklySlotValues);
+      const slots=sortedUniqueSlots([...weeklySlotValues,...(rule?.slots || [])]);
+      return `<section class="rounded-xl border border-[#e3bdc3] bg-white p-4" data-weekday="${weekday}">
+        <div class="flex flex-wrap items-center justify-between gap-2"><h3 class="text-xl font-extrabold">${name}</h3><span class="font-bold ${rule?.is_available===false?'text-[#ba1a1a]':'text-[#006a62]'}">${rule?.is_available===false?'Unavailable':rule?'Custom slots':'Available by default'}</span></div>
+        <div class="mt-3 flex flex-wrap gap-2" data-weekly-slots>${slots.map(slot=>`<label class="rounded-lg border border-[#e3bdc3] px-3 py-2 font-bold"><input data-weekly-slot type="checkbox" value="${slot}" ${selected.has(slot)?'checked':''}> ${slot}</label>`).join('')}</div>
+        <div class="mt-4 flex flex-wrap items-end gap-3"><label class="grid gap-1 text-sm font-bold">Add 30-minute time<input class="aura-field p-2" data-weekly-time type="time" step="1800"></label><button class="aura-button" data-weekly-add type="button">Add Slot</button><button class="aura-button" data-weekly-save type="button">Save ${name}</button><button class="aura-button" data-weekly-unavailable type="button">Mark ${name} Unavailable</button></div>
+      </section>`;
+    }).join('');
   }
 
   function loadingMarkup(label) {
@@ -33,7 +41,9 @@
   }
 
   function todayKey() {
-    return new Date().toISOString().slice(0, 10);
+    const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
+    const part=type=>parts.find(item=>item.type===type).value;
+    return `${part('year')}-${part('month')}-${part('day')}`;
   }
 
   function slotCheckboxes() {
@@ -117,8 +127,8 @@
     if (new Set(starts).size !== starts.length) return { ok: false, message: 'Duplicate slot start times are not allowed.' };
     const invalid = normalized.find((range) => toMinutes(range.start) == null || toMinutes(range.end) == null);
     if (invalid) return { ok: false, message: 'Enter a valid start and end time for every slot.' };
-    const reversed = normalized.find((range) => toMinutes(range.end) <= toMinutes(range.start));
-    if (reversed) return { ok: false, message: `${reversed.end} must be later than ${reversed.start}.` };
+    const reversed = normalized.find((range) => toMinutes(range.end) <= toMinutes(range.start) || toMinutes(range.end)-toMinutes(range.start)!==SLOT_DURATION_MINUTES || toMinutes(range.start)%30!==0);
+    if (reversed) return { ok: false, message: 'Every slot must be 30 minutes and start on the hour or half-hour.' };
     const sorted = normalized.sort((left, right) => toMinutes(left.start) - toMinutes(right.start));
     for (let index = 1; index < sorted.length; index += 1) {
       const previous = sorted[index - 1];
@@ -153,7 +163,7 @@
   function applyAvailability(item) {
     selectedDateAvailability = item || null;
     const weeklyRule = weeklyRows.find((row) => row.weekday === new Date(`${dateInput.value}T00:00:00Z`).getUTCDay());
-    slotValues = sortedUniqueSlots(weeklySlotValues);
+    slotValues = sortedUniqueSlots([...weeklySlotValues,...(weeklyRule?.slots || []),...(item?.slots || [])]);
     if (item?.slots?.length) slotValues = sortedUniqueSlots(item.slots);
     slotRanges = rangesFromAvailability(item);
     slotValues = slotRanges.map((range) => range.start);
@@ -232,14 +242,26 @@
       message.textContent = error.message;
     }
   });
-  weeklyDay?.addEventListener('change',renderWeekly);
-  async function saveWeekly(isAvailable){
-    const slots=isAvailable?[...weeklyList.querySelectorAll('input:checked')].map(input=>input.value):[];
-    try{const response=await fetch('/api/doctor/weekly-availability',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({weekday:Number(weeklyDay.value),isAvailable,slots})});const data=await response.json();if(!response.ok)throw Error(data.message || 'Unable to save weekly availability.');weeklyMessage.textContent=isAvailable?'Weekly slots saved.':'Weekday marked unavailable.';await load();}
+  async function saveWeekly(weekday,isAvailable,slots){
+    try{const response=await fetch('/api/doctor/weekly-availability',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({weekday,isAvailable,slots})});const data=await response.json();if(!response.ok)throw Error(data.message || 'Unable to save weekly availability.');await load();weeklyMessage.textContent=isAvailable?`${weekdayNames[weekday]} slots saved.`:`${weekdayNames[weekday]} marked unavailable.`;}
     catch(error){weeklyMessage.textContent=error.message;}
   }
-  document.getElementById('weekly-save')?.addEventListener('click',()=>saveWeekly(true));
-  document.getElementById('weekly-unavailable')?.addEventListener('click',()=>saveWeekly(false));
+  weeklyList?.addEventListener('click',(event)=>{
+    const card=event.target.closest('[data-weekday]');if(!card)return;
+    const weekday=Number(card.dataset.weekday);
+    if(event.target.closest('[data-weekly-add]')){
+      const input=card.querySelector('[data-weekly-time]');
+      const match=String(input.value).match(/^(\d{2}):(\d{2})$/);
+      if(!match || ![0,30].includes(Number(match[2])) || Number(match[1])*60+Number(match[2])>1380){weeklyMessage.textContent='Choose a time on the hour or half-hour, no later than 11:00 PM.';return;}
+      const slot=fromMinutes(Number(match[1])*60+Number(match[2]));
+      const existing=[...card.querySelectorAll('[data-weekly-slot]')].find(box=>box.value===slot);
+      if(existing)existing.checked=true;
+      else card.querySelector('[data-weekly-slots]').insertAdjacentHTML('beforeend',`<label class="rounded-lg border border-[#e3bdc3] px-3 py-2 font-bold"><input data-weekly-slot type="checkbox" value="${slot}" checked> ${slot}</label>`);
+      input.value='';weeklyMessage.textContent=`${slot} added to ${weekdayNames[weekday]}. Save the day to apply it.`;return;
+    }
+    if(event.target.closest('[data-weekly-unavailable]')){saveWeekly(weekday,false,[]);return;}
+    if(event.target.closest('[data-weekly-save]')){const slots=[...card.querySelectorAll('[data-weekly-slot]:checked')].map(input=>input.value);saveWeekly(weekday,slots.length>0,slots);}
+  });
   for(const [id,reason] of [['mark-day-unavailable','day_unavailable'],['mark-holiday','holiday']]){
     document.getElementById(id)?.addEventListener('click',async()=>{
       if(!dateInput.value){message.textContent='Choose a date first.';return;}

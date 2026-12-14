@@ -348,7 +348,7 @@ router.post('/availability', async (req, res, next) => {
     const validation = validateAvailabilitySlots(slots, slotRanges);
     if (isAvailable && !validation.ok) return res.status(400).json({ message: validation.message });
     const selectedSlots = selectedAvailabilitySlots(slots, validation.slots || []);
-    if((validation.ranges || []).some(range=>!DEFAULT_SLOTS.includes(range.start) || slotToMinutes(range.end)-slotToMinutes(range.start)!==30))return res.status(400).json({message:'Choose standard 30-minute consultation slots.'});
+    if((validation.ranges || []).some(range=>!require('./booking-policy').validSlot(range.start) || slotToMinutes(range.end)-slotToMinutes(range.start)!==30))return res.status(400).json({message:'Choose non-overlapping 30-minute consultation slots.'});
     const saved = await pool.query(
       `
         INSERT INTO doctor_availability (doctor_id, available_date, is_available, slots, notes)
@@ -370,7 +370,7 @@ router.post('/weekly-availability',async(req,res,next)=>{
     const doctor=await currentDoctor(req);if(!doctor)return res.status(404).json({message:'Doctor not found.'});
     const weekday=Number(req.body.weekday),isAvailable=req.body.isAvailable===true;
     const slots=Array.isArray(req.body.slots)?[...new Set(req.body.slots.map(String))]:[];
-    if(!Number.isInteger(weekday)||weekday<0||weekday>6||slots.some(slot=>!DEFAULT_SLOTS.includes(slot)))return res.status(400).json({message:'Choose a day and standard 30-minute slots.'});
+    if(!Number.isInteger(weekday)||weekday<0||weekday>6||slots.some(slot=>!require('./booking-policy').validSlot(slot)))return res.status(400).json({message:'Choose a day and valid 30-minute slots.'});
     const result=await pool.query('INSERT INTO doctor_weekly_availability (doctor_id,weekday,is_available,slots) VALUES ($1,$2,$3,$4::text[]) ON CONFLICT (doctor_id,weekday) DO UPDATE SET is_available=EXCLUDED.is_available,slots=EXCLUDED.slots,updated_at=now() RETURNING weekday,is_available,slots',[doctor.id,weekday,isAvailable,isAvailable?slots:[]]);
     res.json({weekly:result.rows[0]});
   }catch(error){next(error);}

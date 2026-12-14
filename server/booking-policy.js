@@ -10,6 +10,15 @@ const defaultSlots = ranges.flatMap(([start, end]) => {
   for (let minute = start; minute + SLOT_MINUTES <= end; minute += SLOT_MINUTES) slots.push(slotLabel(minute));
   return slots;
 });
+function validSlot(slot) {
+  const match = String(slot).match(/^(\d{2}):(\d{2}) (AM|PM)$/);
+  if (!match) return false;
+  const hour = Number(match[1]);
+  const minute = Number(match[2]);
+  if (hour < 1 || hour > 12 || ![0, 30].includes(minute)) return false;
+  const hour24 = hour % 12 + (match[3] === 'PM' ? 12 : 0);
+  return hour24 * 60 + minute <= 23 * 60;
+}
 async function ensureWeeklySchema() {
   await pool.query(`CREATE TABLE IF NOT EXISTS doctor_weekly_availability (
     doctor_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -48,11 +57,11 @@ async function availableSlots(doctorId, date, db = pool) {
   const selectedRule=rule.rows[0] || weekly.rows[0];
   const base = selectedRule ? (selectedRule.is_available ? selectedRule.slots : []) : defaultSlots;
   const occupied = new Set(booked.rows.map(row => row.slot));
-  return base.filter(slot => defaultSlots.includes(slot) && !occupied.has(slot) && (() => { try { appointmentAt(date, slot); return true; } catch (_) { return false; } })());
+  return base.filter(slot => validSlot(slot) && !occupied.has(slot) && (() => { try { appointmentAt(date, slot); return true; } catch (_) { return false; } })());
 }
 async function assertBookable(doctorId, date, slot, excludeId, db = pool, patient = true) {
   assertBookingDate(date, { patient });
-  if (!defaultSlots.includes(slot)) throw fail('Choose a 30-minute slot.');
+  if (!validSlot(slot)) throw fail('Choose a 30-minute slot.');
   const at = appointmentAt(date, slot);
   await db.query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [doctorId]);
   const rule = await db.query('SELECT is_available,slots FROM doctor_availability WHERE doctor_id=$1 AND available_date=$2::date', [doctorId, date]);
@@ -63,4 +72,4 @@ async function assertBookable(doctorId, date, slot, excludeId, db = pool, patien
   if (conflict.rowCount) throw fail('This doctor’s slot has already been booked.', 409);
   return at;
 }
-module.exports = { defaultSlots, assertBookingDate, availableSlots, assertBookable, appointmentAt, fail, ensureWeeklySchema };
+module.exports = { defaultSlots, validSlot, assertBookingDate, availableSlots, assertBookable, appointmentAt, fail, ensureWeeklySchema };
