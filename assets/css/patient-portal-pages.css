@@ -94,3 +94,33 @@
 @media (max-width:950px) { .patient-profile-grid, .patient-form-layout, .patient-slot-grid { grid-template-columns:1fr; } .patient-slot-grid--equal { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 @media (max-width:760px) { .patient-page-header { align-items:flex-start; flex-direction:column; padding:17px; } .patient-page-header h1 { font-size:22px; } .patient-page-header__actions { justify-content:flex-start; } .patient-inner-page { gap:14px; } .patient-profile-hero { flex-wrap:wrap; padding:16px; } .patient-profile-hero .patient-button { width:100%; } .patient-form-card, .patient-data-card { padding:16px; } }
 @media (max-width:530px) { #document-upload-form, .patient-slot-grid--equal, .patient-detail-grid { grid-template-columns:1fr; } .patient-detail-grid__wide { grid-column:auto; } .patient-booking-steps { gap:4px; } .patient-booking-steps li { flex-direction:column; align-items:flex-start; font-size:10px; } .patient-list-content { padding:12px; } .patient-calendar-layout { grid-template-columns:1fr; } .patient-booking-actions .patient-button { width:100%; } }
+
+/* Appointment booking: one selection panel followed by one review panel. */
+.patient-booking-page { gap:14px; }
+.patient-booking-page .patient-page-header { padding:18px 20px; }
+.patient-booking-page .patient-booking-steps { margin-top:14px; }
+.patient-booking-layout { display:grid; grid-template-columns:minmax(0,1.35fr) minmax(320px,.9fr); align-items:start; gap:16px; }
+.patient-booking-doctor { display:grid; gap:7px; color:var(--patient-ink); font-size:12px; font-weight:750; }
+.patient-booking-appointment .patient-calendar-layout { margin-top:18px; padding-top:18px; border-top:1px solid #e9e8f4; }
+.patient-booking-appointment .patient-slots { max-height:300px; }
+.patient-booking-review { display:grid; gap:0; min-width:0; padding:20px; border:1px solid #e9e8f4; border-radius:16px; background:#fff; box-shadow:0 2px 8px #131b2e08; }
+.patient-booking-review > .patient-card { padding:0; border:0; border-radius:0; background:transparent; box-shadow:none; }
+.patient-booking-review > :not(:first-child):not(#slot-message) { margin-top:16px; padding-top:16px; border-top:1px solid #e9e8f4; }
+.patient-booking-review .patient-section__heading { margin-bottom:10px; }
+.patient-booking-review .patient-stacked-form { gap:10px; }
+.patient-booking-review .patient-booking-summary__doctor { margin-top:11px; }
+.patient-booking-review .patient-booking-summary dl { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 12px; margin:10px 0; }
+.patient-booking-review .patient-booking-summary dl > div { padding:8px 0; }
+.patient-booking-review .patient-booking-summary dl > div:last-child { grid-column:1/-1; }
+.patient-booking-review ul { margin:0; font-size:12px; line-height:1.5; }
+.patient-booking-review .patient-checkbox { font-size:12px; }
+.patient-booking-upload summary { display:flex; align-items:center; justify-content:space-between; gap:12px; color:var(--patient-ink); cursor:pointer; list-style:none; }
+.patient-booking-upload summary::-webkit-details-marker { display:none; }
+.patient-booking-upload summary strong, .patient-booking-upload summary small { display:block; }
+.patient-booking-upload summary strong { font-size:13px; }
+.patient-booking-upload summary small { margin-top:3px; color:var(--patient-muted); font-size:11px; font-weight:500; }
+.patient-booking-upload[open] summary .material-symbols-outlined { transform:rotate(180deg); }
+.patient-booking-upload form { margin-top:14px; }
+.patient-booking-review .patient-booking-actions .patient-button { width:100%; }
+@media (max-width:1050px) { .patient-booking-layout { grid-template-columns:1fr; } .patient-booking-appointment .patient-calendar-layout { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media (max-width:700px) { .patient-booking-appointment .patient-calendar-layout { grid-template-columns:1fr; } .patient-booking-review, .patient-booking-appointment { padding:16px; } }
