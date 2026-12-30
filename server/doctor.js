@@ -8,7 +8,7 @@ const { changeAppointment } = require('./appointment-changes');
 const {withEditableConsultation}=require('./clinical-access');
 
 const router = express.Router();
-const DEFAULT_SLOTS = require('./booking-policy').defaultSlots;
+const { defaultSlots: DEFAULT_SLOTS, assertBookingDate, availableSlots } = require('./booking-policy');
 const uploadDir = path.join(__dirname, '..', 'uploads');
 const prescriptionPhotoUpload = multer({
   storage: multer.memoryStorage(),
@@ -379,6 +379,24 @@ router.post('/weekly-availability',async(req,res,next)=>{
 router.post('/appointments/:id/attend',async(req,res,next)=>{
   if(!/^[0-9a-f-]{36}$/i.test(req.params.id))return res.status(400).json({message:'Invalid appointment.'});
   try{res.json({appointment:await require('./attendance').attendAppointment(req.params.id,req.authUser.id)});}catch(error){if(error.status)return res.status(error.status).json({message:error.message});next(error);}
+});
+router.get('/appointments/:id/reschedule-slots', async (req, res, next) => {
+  const { id } = req.params;
+  if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) {
+    return res.status(400).json({ message: 'Invalid appointment.' });
+  }
+  try {
+    const date = String(req.query.date || '');
+    assertBookingDate(date, { patient: false });
+    const doctorId = req.authUser.id;
+    const result = await pool.query('SELECT 1 FROM appointments WHERE id=$1 AND doctor_id=$2', [id, doctorId]);
+    if (!result.rowCount) return res.status(404).json({ message: 'Appointment not found.' });
+    const slots = await availableSlots(doctorId, date, pool, id);
+    res.set('Cache-Control', 'no-store').json({ slots });
+  } catch (error) {
+    if (error.status) return res.status(error.status).json({ message: error.message });
+    next(error);
+  }
 });
 router.patch('/appointments/:id/reschedule',async(req,res,next)=>{
   try {

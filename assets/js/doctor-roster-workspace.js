@@ -4,7 +4,10 @@
   const pageDocument={getElementById:id=>pageRoot.querySelector('[id="'+CSS.escape(id)+'"]'),querySelector:selector=>pageRoot.querySelector(selector),querySelectorAll:selector=>pageRoot.querySelectorAll(selector)};
   const W=window.DoctorWorkspace,{esc,api,date,status}=W,node=id=>pageDocument.getElementById(id);
   const list=node('doctor-schedule-list'),message=node('dw-roster-status'),rosterStatus=node('dw-roster-status');
-  let selectedDate=W.today(),period='today',monthCursor=new Date(selectedDate+'T12:00:00Z'),rosterRequest=0,searchRequest=0,appointments=[];
+  const requestedDate = new URLSearchParams(window.location.search).get('date');
+  const requestedDay = /^\d{4}-\d{2}-\d{2}$/.test(requestedDate) ? new Date(requestedDate + 'T12:00:00Z') : null;
+  let selectedDate = requestedDay && Number.isFinite(requestedDay.getTime()) && requestedDay.toISOString().slice(0,10) === requestedDate ? requestedDate : W.today();
+  let period='today',monthCursor=new Date(selectedDate+'T12:00:00Z'),rosterRequest=0,searchRequest=0,appointments=[];
   function shiftDate(key,days){const day=new Date(key+'T12:00:00Z');day.setUTCDate(day.getUTCDate()+days);return day.toISOString().slice(0,10);}
   function syncTabs(){pageDocument.querySelectorAll('[data-dashboard-appointment-tab]').forEach(button=>button.setAttribute('aria-selected',String(button.dataset.dashboardAppointmentTab===period)));node('dw-day-tab').textContent=selectedDate===W.today()?'Today':'Selected Day';node('dashboard-date').textContent=date(selectedDate+'T12:00:00+05:30')+' · IST';}
   function calendar(){const year=monthCursor.getUTCFullYear(),month=monthCursor.getUTCMonth(),first=new Date(Date.UTC(year,month,1)),days=new Date(Date.UTC(year,month+1,0)).getUTCDate();node('dw-calendar-month').textContent=new Intl.DateTimeFormat('en-IN',{month:'long',year:'numeric',timeZone:'UTC'}).format(first);node('dw-calendar').innerHTML=['Su','Mo','Tu','We','Th','Fr','Sa'].map(day=>`<span>${day}</span>`).join('')+Array.from({length:first.getUTCDay()},()=>'<span aria-hidden="true"></span>').join('')+Array.from({length:days},(_,index)=>{const key=`${year}-${String(month+1).padStart(2,'0')}-${String(index+1).padStart(2,'0')}`;return `<button type="button" data-calendar-date="${key}" aria-label="${esc(date(key+'T12:00:00+05:30'))}" aria-pressed="${key===selectedDate}">${index+1}</button>`;}).join('');}

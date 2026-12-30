@@ -61,12 +61,104 @@
   node('appointments-filters').onsubmit=event=>{event.preventDefault();const start=node('appointments-from').value,end=node('appointments-to').value;if(node('appointments-date-mode').value==='custom'&&start&&end&&start>end){message.textContent='The end date must be on or after the start date.';message.dataset.error='true';return;}filter();};
   node('appointments-clear').onclick=reset;node('appointments-refresh').onclick=load;node('appointments-prev').onclick=()=>{page--;load();};node('appointments-next').onclick=()=>{page++;load();};
   list.onclick=async event=>{if(event.target.closest('[data-reset]'))return reset();if(event.target.closest('[data-retry]'))return load();const attend=event.target.closest('[data-attend]');if(attend){if(updating)return;updating=true;attend.disabled=true;try{await fetchJson('/api/doctor/appointments/'+encodeURIComponent(attend.dataset.attend)+'/attend',{method:'POST'});updating=false;await window.DoctorPage.navigate('/doctor/appointment-details.html?appointmentId='+encodeURIComponent(attend.dataset.attend));}catch(error){await load();message.textContent=error.message;message.dataset.error='true';}finally{updating=false;}return;}const button=event.target.closest('[data-cancel]');if(!button||updating)return;const item=data?.appointments.find(item=>item.id===button.dataset.cancel);if(!item?.isMine||!confirm('Cancel this consultation for '+item.patient.name+'?'))return;updating=true;button.disabled=true;try{await fetchJson('/api/doctor/appointments/'+encodeURIComponent(item.id)+'/status',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({status:'CANCELLED'})});await load();message.textContent='Consultation cancelled.';}catch(error){message.textContent=error.message;message.dataset.error='true';button.disabled=false;}finally{updating=false;}};
-  list.addEventListener('click',async event=>{
-    const button=event.target.closest('[data-reschedule]');if(!button)return;
-    const date=prompt('New date (YYYY-MM-DD)');if(!date)return;
-    const time=prompt('New 30-minute slot (for example 09:00 AM)');if(!time)return;
-    try{await fetchJson('/api/doctor/appointments/'+encodeURIComponent(button.dataset.reschedule)+'/reschedule',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({date,time})});await load();message.textContent='Consultation rescheduled.';}
-    catch(error){message.textContent=error.message;message.dataset.error='true';}
+  const rescheduleDialog = node('appointments-reschedule');
+  const rescheduleDate = node('appointments-reschedule-date');
+  const rescheduleTime = node('appointments-reschedule-time');
+  const rescheduleStatus = node('appointments-reschedule-status');
+  const rescheduleSave = node('appointments-reschedule-save');
+  const rescheduleCancel = node('appointments-reschedule-cancel');
+  const rescheduleRetry = node('appointments-reschedule-retry');
+  let rescheduling, slotRequest = 0;
+
+  function setRescheduleStatus(text, error = false) {
+    rescheduleStatus.textContent = text;
+    rescheduleStatus.dataset.error = String(error);
+  }
+
+  async function loadRescheduleSlots() {
+    const token = ++slotRequest;
+    const date = rescheduleDate.value;
+    rescheduleSave.disabled = rescheduleTime.disabled = true;
+    rescheduleRetry.hidden = true;
+    setRescheduleStatus('');
+    if (!rescheduleDate.validity.valid) {
+      rescheduleTime.replaceChildren(new Option('Choose a date first', ''));
+      return;
+    }
+    rescheduleTime.replaceChildren(new Option('Loading available times…', ''));
+    try {
+      const { slots } = await fetchJson('/api/doctor/appointments/' + encodeURIComponent(rescheduling.id) + '/reschedule-slots?' + new URLSearchParams({ date }));
+      if (token !== slotRequest || !rescheduleDialog.open || signal.aborted) return;
+      rescheduleTime.replaceChildren(
+        new Option(slots.length ? 'Choose a time' : 'No times available', ''),
+        ...slots.map(slot => new Option(slot, slot)),
+      );
+      rescheduleTime.disabled = slots.length === 0;
+      if (!slots.length) setRescheduleStatus('No 30-minute slots are available on this date. Choose another date.');
+    } catch (error) {
+      if (token !== slotRequest || !rescheduleDialog.open || signal.aborted) return;
+      rescheduleTime.replaceChildren(new Option('Unable to load times', ''));
+      setRescheduleStatus(error.message, true);
+      rescheduleRetry.hidden = false;
+    }
+  }
+
+  list.addEventListener('click', event => {
+    const button = event.target.closest('[data-reschedule]');
+    if (!button || updating || rescheduleDialog.open) return;
+    rescheduling = data?.appointments.find(item => item.id === button.dataset.reschedule && item.isMine);
+    if (!rescheduling) return;
+    const currentDate = day(rescheduling.appointmentAt);
+    rescheduleDate.min = day(new Date());
+    rescheduleDate.value = currentDate >= rescheduleDate.min ? currentDate : rescheduleDate.min;
+    node('appointments-reschedule-current').textContent =
+      `${rescheduling.patient.name || 'Patient'} · Current time: ${format(rescheduling.appointmentAt, { dateStyle: 'medium', timeStyle: 'short' })} IST`;
+    rescheduleDialog.showModal();
+    loadRescheduleSlots();
   });
+
+  rescheduleDate.onchange = rescheduleRetry.onclick = loadRescheduleSlots;
+  rescheduleTime.onchange = () => { rescheduleSave.disabled = !rescheduleTime.value; };
+  rescheduleCancel.onclick = () => rescheduleDialog.close();
+  rescheduleDialog.addEventListener('cancel', event => {
+    if (updating) event.preventDefault();
+  });
+
+  node('appointments-reschedule-form').onsubmit = async event => {
+    event.preventDefault();
+    if (updating || !rescheduling || rescheduleSave.disabled) return;
+    const date = rescheduleDate.value;
+    const time = rescheduleTime.value;
+    updating = rescheduleSave.disabled = rescheduleCancel.disabled = rescheduleDate.disabled = rescheduleTime.disabled = true;
+    setRescheduleStatus('Saving reschedule…');
+    try {
+      const { appointment } = await fetchJson('/api/doctor/appointments/' + encodeURIComponent(rescheduling.id) + '/reschedule', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ date, time }),
+      });
+      if (signal.aborted) return;
+      const savedDate = day(appointment.appointment_at);
+      rescheduleDialog.close();
+      clearTimeout(timer);
+      scope = 'upcoming';
+      page = 1;
+      node('appointments-filters').reset();
+      node('appointments-date-mode').value = 'custom';
+      node('appointments-date-range').hidden = false;
+      node('appointments-from').value = node('appointments-to').value = savedDate;
+      node('appointments-reschedule-roster').href = '/doctor/dashboard.html?' + new URLSearchParams({ date: savedDate });
+      node('appointments-reschedule-confirmation').textContent =
+        `Consultation rescheduled to ${format(appointment.appointment_at, { dateStyle: 'medium', timeStyle: 'short' })} IST.`;
+      node('appointments-reschedule-result').hidden = false;
+      await load();
+    } catch (error) {
+      if (signal.aborted) return;
+      setRescheduleStatus(error.message, true);
+      rescheduleRetry.hidden = false;
+    } finally {
+      updating = rescheduleCancel.disabled = rescheduleDate.disabled = rescheduleTime.disabled = rescheduleSave.disabled = false;
+    }
+  };
   window.DoctorPage.guard(()=>({busy:updating}));signal.addEventListener('abort',()=>clearTimeout(timer),{once:true});load();
 })();

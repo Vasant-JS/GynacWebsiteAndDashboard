@@ -57,6 +57,15 @@ body.doctor-workspace{font-family:'Plus Jakarta Sans',sans-serif;color:#131b2e;b
 @media(max-width:530px){.dr-registry{gap:16px}.doctor-portal .dr-registry .dr-hero h2{font-size:22px}.dr-metric{padding:14px;gap:6px;align-items:flex-start}.dr-metric-icon{width:28px;height:28px;font-size:17px}.dr-metric strong{font-size:24px}.dr-metric small{font-size:11px}.dr-filter-card,.dr-info{padding:16px}.dr-filters{grid-template-columns:minmax(0,1fr)}.dr-filters .dr-search,.dr-filters>button{grid-column:auto}.dr-pagination{padding:14px}.dr-hero>.dr-button{width:100%}}
 
 /* Appointment schedule body; the shared doctor shell is unchanged. */
+.da-schedule .da-reschedule{width:min(calc(100% - 32px),440px);margin:auto;background:#fff}
+.da-reschedule form,.da-reschedule-fields{display:grid;gap:14px}
+.da-reschedule-current{color:#64716e;font-size:12px}
+.da-reschedule-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+.da-reschedule-fields input,.da-reschedule-fields select{width:100%;min-width:0;min-height:42px;padding:8px 10px;border:1px solid #e0e4ea;border-radius:8px;background:#faf9fd;color:#131b2e;font:inherit}
+.da-reschedule-fields select:disabled{color:#64716e}
+.da-reschedule-actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.da-reschedule-result{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:10px 14px;border:1px solid #dfebe5;border-radius:8px;background:#f2f7f5;color:#00504a;font-size:12px}
+@media(max-width:420px){.da-reschedule-fields{grid-template-columns:minmax(0,1fr)}}
 .da-schedule{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;width:100%;max-width:1500px;min-width:0}.da-schedule>*{min-width:0}.da-schedule p{margin:0}
 .da-schedule .da-filters{position:sticky;top:var(--da-filter-top,0px);z-index:20;box-shadow:0 5px 14px #131b2e08;scroll-margin-top:var(--da-filter-top,0px)}
 .da-intro{display:flex;align-items:center;justify-content:space-between;gap:15px;flex-wrap:wrap;background:#fff;padding:20px;border:1px solid #e8e8f1;border-radius:14px}.doctor-portal .da-schedule .da-intro h2{display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:22px;line-height:1.4}.da-intro h2>.material-symbols-outlined{color:#00504a;font-size:25px}.da-intro p{font-size:12px;color:#64716e;line-height:1.7;margin-top:6px}.da-zone{background:#e3f5ee;color:#00504a;border-radius:20px;padding:3px 8px;font-size:9px;font-weight:700;white-space:nowrap}

@@ -46,13 +46,22 @@ function appointmentAt(date, slot) {
   if (!Number.isFinite(at.getTime()) || at <= new Date()) throw fail('Choose a future slot.');
   return at;
 }
-async function availableSlots(doctorId, date, db = pool) {
+async function availableSlots(doctorId, date, db = pool, excludeId = null) {
   const doctor = await db.query("SELECT id FROM users WHERE id=$1 AND role='DOCTOR' AND status='ACTIVE'", [doctorId]);
   if (!doctor.rowCount) throw fail('Choose an active doctor.', 404);
   const [rule, weekly, booked] = await Promise.all([
     db.query('SELECT is_available,slots FROM doctor_availability WHERE doctor_id=$1 AND available_date=$2::date', [doctorId, date]),
     db.query('SELECT is_available,slots FROM doctor_weekly_availability WHERE doctor_id=$1 AND weekday=$2',[doctorId,weekday(date)]),
-    db.query("SELECT to_char(appointment_at AT TIME ZONE 'Asia/Kolkata','HH12:MI AM') AS slot FROM appointments WHERE doctor_id=$1 AND (appointment_at AT TIME ZONE 'Asia/Kolkata')::date=$2::date AND status<>'CANCELLED'", [doctorId, date]),
+    db.query(`
+      SELECT to_char(candidate.local_at,'HH12:MI AM') AS slot
+      FROM generate_series($2::date::timestamp, $2::date + time '23:00', interval '30 minutes') AS candidate(local_at)
+      WHERE EXISTS (
+        SELECT 1 FROM appointments
+        WHERE doctor_id=$1 AND status<>'CANCELLED' AND ($3::uuid IS NULL OR id<>$3::uuid)
+          AND appointment_at < (candidate.local_at AT TIME ZONE 'Asia/Kolkata') + interval '30 minutes'
+          AND appointment_at + COALESCE(duration_minutes,15) * interval '1 minute' > (candidate.local_at AT TIME ZONE 'Asia/Kolkata')
+      )
+    `, [doctorId, date, excludeId]),
   ]);
   const selectedRule=rule.rows[0] || weekly.rows[0];
   const base = selectedRule ? (selectedRule.is_available ? selectedRule.slots : []) : defaultSlots;
