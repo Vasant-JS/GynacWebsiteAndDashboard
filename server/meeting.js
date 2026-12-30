@@ -22,7 +22,11 @@ async function getAccessToken() {
     }),
   });
   const data = await response.json();
-  if (!response.ok || !data.access_token) throw new Error(data.error_description || data.error || 'Google OAuth token refresh failed.');
+  if (!response.ok || !data.access_token) {
+    const error = new Error(data.error_description || data.error || 'Google OAuth token refresh failed.');
+    error.calendarCode = data.error === 'invalid_grant' ? 'authorization_required' : 'token_refresh_failed';
+    throw error;
+  }
   return data.access_token;
 }
 
@@ -82,7 +86,9 @@ function safeMeetLink(value) {
 
 async function calendarRequest(meeting, method, body, token, notify = true) {
   const accessToken = token || await getAccessToken();
-  if (!accessToken) throw new Error('Google Calendar is not configured. Contact the hospital to update this appointment.');
+  if (!accessToken) {
+    throw Object.assign(new Error('Google Calendar is not configured. Contact the hospital to update this appointment.'), { calendarCode: 'authorization_required' });
+  }
   const calendarId = meeting.calendarId || process.env.GOOGLE_CALENDAR_ID || 'primary';
   const response = await fetch(`${GOOGLE_CALENDAR_API}/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(meeting.calendarEventId)}?conferenceDataVersion=1&sendUpdates=${notify ? 'all' : 'none'}`, {
     method, headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
@@ -90,7 +96,11 @@ async function calendarRequest(meeting, method, body, token, notify = true) {
   });
   if (method === 'DELETE' && [204,404,410].includes(response.status)) return {};
   const data = await response.json();
-  if (!response.ok) throw new Error('Google Calendar could not synchronize this appointment. Please try again or contact the hospital.');
+  if (!response.ok) {
+    throw Object.assign(new Error('Google Calendar could not synchronize this appointment. Please try again or contact the hospital.'), {
+      calendarCode: response.status === 401 ? 'authorization_required' : `calendar_http_${response.status}`,
+    });
+  }
   return data;
 }
 

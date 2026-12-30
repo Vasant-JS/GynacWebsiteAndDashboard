@@ -1,6 +1,7 @@
 const express = require('express');
 const { pool } = require('./db');
 const { refreshConsultationMeeting, safeMeetLink } = require('./meeting');
+const { calendarSyncPending } = require('./appointment-changes');
 const router = express.Router();
 router.get('/:id/join', async (req,res,next) => {
   res.set('Cache-Control','no-store');
@@ -16,9 +17,12 @@ router.get('/:id/join', async (req,res,next) => {
     if (!appointment) return res.status(404).send('Consultation not found.');
     if (['COMPLETED','CANCELLED'].includes(appointment.status)) return res.status(409).send('Google Meet is unavailable for completed or cancelled consultations.');
     let meeting = appointment.metadata?.virtualMeeting;
+    if (meeting?.mode === calendarSyncPending) return res.status(503).send('The appointment was rescheduled. Its Google Meet invite is still being updated.');
     if (!meeting?.meetLink && meeting?.calendarEventId) {
-      meeting = await refreshConsultationMeeting(meeting);
-      await pool.query("UPDATE appointments SET metadata=jsonb_set(metadata,'{virtualMeeting}',$1::jsonb) WHERE id=$2",[JSON.stringify(meeting),appointment.id]);
+      const refreshed = await refreshConsultationMeeting(meeting);
+      const result = await pool.query("UPDATE appointments SET metadata=jsonb_set(metadata,'{virtualMeeting}',$1::jsonb) WHERE id=$2 AND metadata->'virtualMeeting'=$3::jsonb AND status NOT IN ('COMPLETED','CANCELLED') AND appointment_at=$4", [JSON.stringify(refreshed), appointment.id, JSON.stringify(meeting), appointment.appointment_at]);
+      if (!result.rowCount) return res.status(409).send('This appointment changed. Reopen it from your dashboard and try again.');
+      meeting = refreshed;
     }
     const link = safeMeetLink(meeting?.meetLink);
     if (!link) return res.status(503).send('Your Google Meet link is not ready. Try again shortly or contact the hospital at +91 86188 18012.');

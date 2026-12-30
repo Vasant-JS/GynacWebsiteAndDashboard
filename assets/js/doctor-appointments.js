@@ -1,7 +1,9 @@
-(function(){
+(async function(){
   const caseId=id=>'SC-'+String(id||'').replaceAll('-','').slice(0,12).toUpperCase();
   const root=document.querySelector('.da-schedule');if(!root)return;
   const {escapeHtml:esc,fetchJson}=window.Aura,signal=window.DoctorPage.signal;
+  const { bindStaffReschedule, calendarPending, calendarPendingMessage } = await import('/assets/js/staff-reschedule.mjs?v=20261230');
+  if (signal.aborted) return;
   // Keep the filters immediately below the persistent header, including after SPA navigation.
   const headerResize=new ResizeObserver(syncFilterOffset);
   function syncFilterOffset(){
@@ -24,7 +26,9 @@
   function card(item){
     const history=(item.scheduleHistory || []).map(row=>`<p class="da-specialization" aria-disabled="true" style="opacity:.55"><s>${esc(format(row.appointmentAt,{dateStyle:'medium',timeStyle:'short'}))}</s> · Rescheduled by ${esc(row.rescheduledBy)}</p>`).join('');
     const current=item.rescheduledBy?`<p class="da-specialization">Current schedule · Rescheduled by ${esc(item.rescheduledBy)}</p>`:'';
-    return cardBase(item).replace('<div class="da-actions">',history+current+'<div class="da-actions">');
+    const pending = calendarPending(item.virtualMeeting?.mode) && !['COMPLETED', 'CANCELLED'].includes(item.status)
+      ? '<p class="da-meeting">Google Calendar invite pending</p>' : '';
+    return cardBase(item).replace('<div class="da-actions">',history+current+pending+'<div class="da-actions">');
   }
   function cardBase(item){
     const historical=scope==='past',patient=item.patient,closed=['COMPLETED','CANCELLED'].includes(item.status),query='?appointmentId='+encodeURIComponent(item.id),meeting=item.virtualMeeting?.meetLink || item.virtualMeeting?.calendarEventId;
@@ -36,6 +40,7 @@
       if(item.status!=='CANCELLED')actions+=`<a class="da-button da-button--light" href="/doctor/prescription.html${query}"><span class="material-symbols-outlined" aria-hidden="true">prescriptions</span>Rx</a>`;
       if(meeting)actions+=closed||historical?'<button class="da-button da-button--light" type="button" disabled>Join Google Meet</button>':`<a class="da-button da-button--light" href="/api/consultations/${encodeURIComponent(item.id)}/join?role=DOCTOR" target="_blank" rel="noopener"><span class="material-symbols-outlined" aria-hidden="true">video_call</span>Join Google Meet</a>`;
       actions+=`<button class="da-button da-button--light" data-reschedule="${esc(item.id)}" type="button">Reschedule</button>`;
+      if (!closed && calendarPending(item.virtualMeeting?.mode)) actions += `<button class="da-button da-button--light" data-retry-calendar="${esc(item.id)}" type="button">Retry Calendar sync</button>`;
       if(!closed&&!historical)actions+=`<button class="da-icon-button da-cancel" data-cancel="${esc(item.id)}" type="button" aria-label="Cancel appointment for ${esc(patient.name)}" title="Cancel appointment"><span class="material-symbols-outlined" aria-hidden="true">event_busy</span></button>`;
     }else if(item.canAttend)actions=`<button class="da-button" type="button" data-attend="${esc(item.id)}"><span class="material-symbols-outlined" aria-hidden="true">stethoscope</span>Attend consultation</button>`;else actions=`<a class="da-button da-button--light" href="/doctor/appointment-details.html${query}">View consultation</a><a class="da-button da-button--light" href="/doctor/case-history.html${query}">Case history</a><span class="da-readonly">Read only</span>`;
     return `<article class="da-appointment ${item.isMine?'da-appointment--mine':''} ${closed?'da-appointment--closed':''}"><div class="da-time"><span>${esc(label(item.status))}</span><strong>${esc(format(item.appointmentAt,{hour:'2-digit',minute:'2-digit'}))}</strong><small>${esc(format(item.appointmentAt,{day:'numeric',month:'short',year:'numeric'}))} · IST</small></div><div class="da-patient"><div class="da-patient-heading"><h3>${esc(patient.name || 'Patient')}</h3><span class="da-case">${esc(caseId(patient.id))}</span><span class="da-status da-status--${esc(item.status.toLowerCase())}">${esc(label(item.status))}</span></div>${demographics?`<p class="da-demographics">${esc(demographics)}</p>`:''}<p class="da-visit"><span class="da-service">${esc(item.serviceType)}</span>${item.consultationType?`<span>${esc(item.consultationType==='FOLLOW_UP'?'Follow-up':item.consultationType==='NEW'?'New consultation':item.consultationType)}</span>`:''}${item.reason?`<span>${esc(item.reason)}</span>`:''}</p><p class="da-booked"><strong>${item.doctor.id?'Attended by:':'Attendance:'}</strong> ${esc(item.doctor.id?item.doctor.name:'Not yet attended')}${item.isMine?' <span class="da-me">You</span>':''}</p>${item.attendedAt?`<p class="da-specialization">Attended on ${esc(format(item.attendedAt,{dateStyle:'medium',timeStyle:'short'}))} IST</p>`:''}${item.doctor.specialization?`<p class="da-specialization">${esc(item.doctor.specialization)}</p>`:''}${meeting && !closed?'<p class="da-meeting"><span class="material-symbols-outlined" aria-hidden="true">videocam</span>Google Meet available</p>':''}</div><div class="da-actions">${actions}</div></article>`;
@@ -61,85 +66,15 @@
   node('appointments-filters').onsubmit=event=>{event.preventDefault();const start=node('appointments-from').value,end=node('appointments-to').value;if(node('appointments-date-mode').value==='custom'&&start&&end&&start>end){message.textContent='The end date must be on or after the start date.';message.dataset.error='true';return;}filter();};
   node('appointments-clear').onclick=reset;node('appointments-refresh').onclick=load;node('appointments-prev').onclick=()=>{page--;load();};node('appointments-next').onclick=()=>{page++;load();};
   list.onclick=async event=>{if(event.target.closest('[data-reset]'))return reset();if(event.target.closest('[data-retry]'))return load();const attend=event.target.closest('[data-attend]');if(attend){if(updating)return;updating=true;attend.disabled=true;try{await fetchJson('/api/doctor/appointments/'+encodeURIComponent(attend.dataset.attend)+'/attend',{method:'POST'});updating=false;await window.DoctorPage.navigate('/doctor/appointment-details.html?appointmentId='+encodeURIComponent(attend.dataset.attend));}catch(error){await load();message.textContent=error.message;message.dataset.error='true';}finally{updating=false;}return;}const button=event.target.closest('[data-cancel]');if(!button||updating)return;const item=data?.appointments.find(item=>item.id===button.dataset.cancel);if(!item?.isMine||!confirm('Cancel this consultation for '+item.patient.name+'?'))return;updating=true;button.disabled=true;try{await fetchJson('/api/doctor/appointments/'+encodeURIComponent(item.id)+'/status',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({status:'CANCELLED'})});await load();message.textContent='Consultation cancelled.';}catch(error){message.textContent=error.message;message.dataset.error='true';button.disabled=false;}finally{updating=false;}};
-  const rescheduleDialog = node('appointments-reschedule');
-  const rescheduleDate = node('appointments-reschedule-date');
-  const rescheduleTime = node('appointments-reschedule-time');
-  const rescheduleStatus = node('appointments-reschedule-status');
-  const rescheduleSave = node('appointments-reschedule-save');
-  const rescheduleCancel = node('appointments-reschedule-cancel');
-  const rescheduleRetry = node('appointments-reschedule-retry');
-  let rescheduling, slotRequest = 0;
-
-  function setRescheduleStatus(text, error = false) {
-    rescheduleStatus.textContent = text;
-    rescheduleStatus.dataset.error = String(error);
-  }
-
-  async function loadRescheduleSlots() {
-    const token = ++slotRequest;
-    const date = rescheduleDate.value;
-    rescheduleSave.disabled = rescheduleTime.disabled = true;
-    rescheduleRetry.hidden = true;
-    setRescheduleStatus('');
-    if (!rescheduleDate.validity.valid) {
-      rescheduleTime.replaceChildren(new Option('Choose a date first', ''));
-      return;
-    }
-    rescheduleTime.replaceChildren(new Option('Loading available times…', ''));
-    try {
-      const { slots } = await fetchJson('/api/doctor/appointments/' + encodeURIComponent(rescheduling.id) + '/reschedule-slots?' + new URLSearchParams({ date }));
-      if (token !== slotRequest || !rescheduleDialog.open || signal.aborted) return;
-      rescheduleTime.replaceChildren(
-        new Option(slots.length ? 'Choose a time' : 'No times available', ''),
-        ...slots.map(slot => new Option(slot, slot)),
-      );
-      rescheduleTime.disabled = slots.length === 0;
-      if (!slots.length) setRescheduleStatus('No 30-minute slots are available on this date. Choose another date.');
-    } catch (error) {
-      if (token !== slotRequest || !rescheduleDialog.open || signal.aborted) return;
-      rescheduleTime.replaceChildren(new Option('Unable to load times', ''));
-      setRescheduleStatus(error.message, true);
-      rescheduleRetry.hidden = false;
-    }
-  }
-
-  list.addEventListener('click', event => {
-    const button = event.target.closest('[data-reschedule]');
-    if (!button || updating || rescheduleDialog.open) return;
-    rescheduling = data?.appointments.find(item => item.id === button.dataset.reschedule && item.isMine);
-    if (!rescheduling) return;
-    const currentDate = day(rescheduling.appointmentAt);
-    rescheduleDate.min = day(new Date());
-    rescheduleDate.value = currentDate >= rescheduleDate.min ? currentDate : rescheduleDate.min;
-    node('appointments-reschedule-current').textContent =
-      `${rescheduling.patient.name || 'Patient'} · Current time: ${format(rescheduling.appointmentAt, { dateStyle: 'medium', timeStyle: 'short' })} IST`;
-    rescheduleDialog.showModal();
-    loadRescheduleSlots();
-  });
-
-  rescheduleDate.onchange = rescheduleRetry.onclick = loadRescheduleSlots;
-  rescheduleTime.onchange = () => { rescheduleSave.disabled = !rescheduleTime.value; };
-  rescheduleCancel.onclick = () => rescheduleDialog.close();
-  rescheduleDialog.addEventListener('cancel', event => {
-    if (updating) event.preventDefault();
-  });
-
-  node('appointments-reschedule-form').onsubmit = async event => {
-    event.preventDefault();
-    if (updating || !rescheduling || rescheduleSave.disabled) return;
-    const date = rescheduleDate.value;
-    const time = rescheduleTime.value;
-    updating = rescheduleSave.disabled = rescheduleCancel.disabled = rescheduleDate.disabled = rescheduleTime.disabled = true;
-    setRescheduleStatus('Saving reschedule…');
-    try {
-      const { appointment } = await fetchJson('/api/doctor/appointments/' + encodeURIComponent(rescheduling.id) + '/reschedule', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ date, time }),
-      });
-      if (signal.aborted) return;
+  const openReschedule = bindStaffReschedule({
+    dialog: node('appointments-reschedule'),
+    appointmentsUrl: '/api/doctor/appointments',
+    request: fetchJson,
+    signal,
+    onBusy: busy => { updating = busy; },
+    onSaved: async appointment => {
       const savedDate = day(appointment.appointment_at);
-      rescheduleDialog.close();
+      const pending = calendarPending(appointment.metadata?.virtualMeeting?.mode);
       clearTimeout(timer);
       scope = 'upcoming';
       page = 1;
@@ -149,16 +84,39 @@
       node('appointments-from').value = node('appointments-to').value = savedDate;
       node('appointments-reschedule-roster').href = '/doctor/dashboard.html?' + new URLSearchParams({ date: savedDate });
       node('appointments-reschedule-confirmation').textContent =
-        `Consultation rescheduled to ${format(appointment.appointment_at, { dateStyle: 'medium', timeStyle: 'short' })} IST.`;
+        'Consultation rescheduled to ' + format(appointment.appointment_at, { dateStyle: 'medium', timeStyle: 'short' }) + ' IST.' +
+        (pending ? ' ' + calendarPendingMessage : '');
       node('appointments-reschedule-result').hidden = false;
       await load();
-    } catch (error) {
-      if (signal.aborted) return;
-      setRescheduleStatus(error.message, true);
-      rescheduleRetry.hidden = false;
-    } finally {
-      updating = rescheduleCancel.disabled = rescheduleDate.disabled = rescheduleTime.disabled = rescheduleSave.disabled = false;
+    },
+  });
+
+  list.addEventListener('click', async event => {
+    if (updating) return;
+    const reschedule = event.target.closest('[data-reschedule]');
+    const retry = event.target.closest('[data-retry-calendar]');
+    const id = reschedule?.dataset.reschedule || retry?.dataset.retryCalendar;
+    if (!id) return;
+    const item = data?.appointments.find(appointment => appointment.id === id && appointment.isMine);
+    if (!item) return;
+    if (reschedule) {
+      openReschedule({ id, name: item.patient.name, appointmentAt: item.appointmentAt });
+      return;
     }
-  };
+    retry.disabled = updating = true;
+    message.textContent = 'Updating the Google Calendar invite…';
+    message.dataset.error = 'false';
+    try {
+      await fetchJson('/api/doctor/appointments/' + encodeURIComponent(id) + '/calendar-sync', { method: 'PATCH' });
+      node('appointments-reschedule-result').hidden = true;
+      await load();
+      if (message.dataset.error === 'false') message.textContent = 'Google Calendar invite updated.';
+    } catch (error) {
+      message.textContent = error.message;
+      message.dataset.error = 'true';
+    } finally {
+      retry.disabled = updating = false;
+    }
+  });
   window.DoctorPage.guard(()=>({busy:updating}));signal.addEventListener('abort',()=>clearTimeout(timer),{once:true});load();
 })();

@@ -104,6 +104,7 @@
               ? `<button class="mt-3 inline-block cursor-not-allowed rounded-full border border-[#8e9b9a] px-4 py-2 text-sm font-bold text-[#6b7776] opacity-60" type="button" disabled title="Google Meet is unavailable for ${item.status.toLowerCase()} consultations">Join Google Meet</button>`
               : `<a class="mt-3 inline-block rounded-full border border-[#006a62] px-4 py-2 text-sm font-bold text-[#006a62]" href="${meetLink}" target="_blank" rel="noopener noreferrer">Join Google Meet</a>` : ''}
             ${item.metadata?.virtualMeeting?.mode === 'not_configured' ? '<p class="mt-3 text-sm text-[#5a4044]">Google Meet link will appear here after Calendar is configured.</p>' : ''}
+            ${!isClosed && item.metadata?.virtualMeeting?.mode === 'reschedule_sync_pending' ? '<p class="mt-3 text-sm text-[#5a4044]">Google Meet invite pending. Check here for the updated link.</p>' : ''}
             <p class="mt-2 text-sm font-bold text-[#006a62]">${paymentLabel}</p>
             ${item.status==='CANCELLED' ? '<p class="mt-2 text-sm font-bold text-[#ba1a1a]">Cancelled · No refund</p>' : ''}
             ${feedback ? `<p class="mt-3 text-sm text-[#5a4044]">Feedback: ${'★'.repeat(feedback.rating)} ${feedback.comment || ''}</p>` : ''}

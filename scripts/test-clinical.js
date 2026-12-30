@@ -14,7 +14,10 @@ require('../server/meeting').createConsultationMeeting = async () => ({ provider
 require('../server/meeting').syncConsultationMeeting = async (appointment,options) => {
   calendarCalls.push({id:appointment.id,...options});
   if(calendarFailure)throw new Error('Test provider failure');
-  return {...appointment.metadata.virtualMeeting,...(options.cancel?{mode:'cancelled',meetLink:null}:{})};
+  return {
+    ...appointment.metadata.virtualMeeting,
+    ...(options.cancel ? { mode: 'cancelled', meetLink: null } : { mode: 'created', meetLink: 'https://meet.google.com/abc-defg-hij' }),
+  };
 };
 const { patientRouter } = require('../server/patient');
 const { authRouter } = require('../server/auth');
@@ -140,6 +143,16 @@ test('database-backed case history, booking, contact and access controls', async
     assert.ok((await request(caseUrl)).data.documents.some(doc=>doc.file_name==='test-prescription.pdf'));
     assert.equal((await request('/api/doctor/appointments/'+ids.appointment+'/status','DOCTOR','PATCH',{status:'COMPLETED'})).status,200);
     assert.equal((await request(caseUrl)).data.canEdit,false);
+    const completedContext = (await request('/api/doctor/appointment-context?appointmentId='+ids.appointment)).data.appointment;
+    assert.equal(completedContext.canEdit, false);
+    assert.equal(completedContext.canWritePrescription, true);
+    const completedPrescription = await request('/api/doctor/prescriptions', 'DOCTOR', 'POST', { ...rx, status: 'FINAL' });
+    assert.equal(completedPrescription.status, 201);
+    assert.equal(completedPrescription.data.prescription.metadata.appointment.status, 'COMPLETED');
+    assert.equal((await request('/api/doctor/prescriptions', 'OUTSIDER', 'POST', rx)).status, 404);
+    assert.equal((await request(caseUrl, 'DOCTOR', 'PUT', { data, version: 2 })).status, 409);
+    const completedScan = await fetch(base+'/api/doctor/appointments/'+ids.appointment+'/prescription-photo', { method: 'POST', headers: { 'x-test-role': 'DOCTOR' }, body: pdfForm });
+    assert.equal(completedScan.status, 201);
     const patients = await request('/api/doctor/patients/search?q=Clinical');
     assert.equal((await request('/api/doctor/profile','PATIENT','PATCH',{experienceYears:10,languages:['English']})).status,401);
     assert.equal((await request('/api/doctor/profile','DOCTOR','PATCH',{experienceYears:-1,languages:['English']})).status,400);
@@ -217,9 +230,15 @@ test('database-backed case history, booking, contact and access controls', async
     assert.equal(moved.status,200);assert.equal(new Date(calendarCalls.at(-1).appointmentAt).toISOString(),new Date(`${bookingDate}T10:00:00+05:30`).toISOString());
     calendarFailure=true;
     assert.equal((await request('/api/patient/appointments/'+finished.data.appointment.id+'/reschedule','PATIENT','PATCH',{date:consent.date,time:'10:30 AM'})).status,409);
-    assert.equal((await request('/api/doctor/appointments/'+finished.data.appointment.id+'/reschedule','DOCTOR','PATCH',{date:consent.date,time:'10:30 AM'})).status,502);
-    assert.equal(new Date((await pool.query('SELECT appointment_at FROM appointments WHERE id=$1',[finished.data.appointment.id])).rows[0].appointment_at).toISOString(),new Date(`${bookingDate}T10:00:00+05:30`).toISOString());
+    const staffMove = await request('/api/doctor/appointments/'+finished.data.appointment.id+'/reschedule','DOCTOR','PATCH',{date:consent.date,time:'10:30 AM'});
+    assert.equal(staffMove.status,200);
+    assert.equal(staffMove.data.appointment.metadata.virtualMeeting.mode,'reschedule_sync_pending');
+    assert.equal(staffMove.data.appointment.metadata.virtualMeeting.meetLink,null);
+    assert.equal(new Date((await pool.query('SELECT appointment_at FROM appointments WHERE id=$1',[finished.data.appointment.id])).rows[0].appointment_at).toISOString(),new Date(`${bookingDate}T10:30:00+05:30`).toISOString());
     calendarFailure=false;
+    const calendarRetried = await request('/api/doctor/appointments/'+finished.data.appointment.id+'/calendar-sync','DOCTOR','PATCH');
+    assert.equal(calendarRetried.status,200);
+    assert.equal(calendarRetried.data.appointment.metadata.virtualMeeting.meetLink,'https://meet.google.com/abc-defg-hij');
     assert.equal((await request('/api/doctor/appointments/'+finished.data.appointment.id+'/attend','DOCTOR','POST')).status,200);
     assert.equal((await fetch(joinUrl+'?role=DOCTOR',{headers:{'x-test-role':'DOCTOR'},redirect:'manual'})).status,302);
     const cancelled=await request('/api/doctor/appointments/'+finished.data.appointment.id+'/status','DOCTOR','PATCH',{status:'CANCELLED'});

@@ -1,6 +1,7 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const { pool, isDbUnavailable } = require('./db');
+const { staffReschedulingRouter } = require('./staff-rescheduling');
 
 const router = express.Router();
 
@@ -181,16 +182,10 @@ router.get('/payments', async (_req, res, next) => {
     next(error);
   }
 });
-router.patch('/appointments/:id/reschedule',async(req,res,next)=>{
-  try {
-    const date=String(req.body.date || '').trim(),time=String(req.body.time || '').trim();
-    const appointment=await require('./appointment-changes').changeAppointment(req.params.id,'ADMIN',req.authUser.id,{status:'SCHEDULED',prepareTime:(item,client)=>require('./booking-policy').assertBookable(item.doctor_id,date,time,item.id,client,false)});
-    res.json({appointment});
-  }catch(error){if(error.status)return res.status(error.status).json({message:error.message});next(error);}
-});
+router.use('/appointments', staffReschedulingRouter('ADMIN'));
 router.get('/reports',async(req,res,next)=>{
   try {
-    const rows=await pool.query(`SELECT a.id,a.appointment_at,a.service_type,a.status,a.metadata->'scheduleHistory' AS schedule_history,p.display_name AS patient_name,d.display_name AS doctor_name,COALESCE(sum(pay.amount) FILTER (WHERE pay.status='PAID'),0) AS paid_amount FROM appointments a JOIN users p ON p.id=a.patient_id LEFT JOIN users d ON d.id=a.doctor_id LEFT JOIN payments pay ON pay.appointment_id=a.id GROUP BY a.id,p.display_name,d.display_name ORDER BY a.appointment_at DESC LIMIT 500`);
+    const rows=await pool.query(`SELECT a.id,a.doctor_id,a.appointment_at,a.service_type,a.status,a.metadata->'scheduleHistory' AS schedule_history,a.metadata->'virtualMeeting'->>'mode' AS meeting_mode,p.display_name AS patient_name,d.display_name AS doctor_name,COALESCE(sum(pay.amount) FILTER (WHERE pay.status='PAID'),0) AS paid_amount FROM appointments a JOIN users p ON p.id=a.patient_id LEFT JOIN users d ON d.id=a.doctor_id LEFT JOIN payments pay ON pay.appointment_id=a.id GROUP BY a.id,p.display_name,d.display_name ORDER BY a.appointment_at DESC LIMIT 500`);
     res.json({appointments:rows.rows});
   }catch(error){next(error);}
 });

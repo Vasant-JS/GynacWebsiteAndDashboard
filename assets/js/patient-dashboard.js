@@ -51,7 +51,8 @@
     const isClosed = item.status === 'COMPLETED' || item.status === 'CANCELLED';
     $('upcoming-card').innerHTML = `
       <div class="patient-upcoming"><div class="patient-upcoming__main"><span class="patient-upcoming__icon material-symbols-outlined" aria-hidden="true">stethoscope</span><div><h3>${escapeHtml(item.doctor_name ? 'Attended by '+item.doctor_name : 'Doctor recorded on attendance')}</h3><p>${escapeHtml(item.service_type || 'Consultation')}</p><p class="patient-upcoming__date">${escapeHtml(dateTime(item.appointment_at))} IST</p><p>${escapeHtml(item.location || 'Location to be confirmed')}</p><span class="patient-badge">${escapeHtml(statusLabel(item.status))}</span></div></div></div>
-      <div class="patient-upcoming__actions"><a href="/patient/appointments.html">View consultation</a>${safeMeeting ? isClosed ? '<button type="button" disabled title="Google Meet is unavailable for completed or cancelled consultations">Join Google Meet</button>' : `<a href="${escapeHtml(safeMeeting)}" target="_blank" rel="noopener noreferrer">Join Google Meet</a>` : ''}</div>`;
+      <div class="patient-upcoming__actions"><a href="/patient/appointments.html">View consultation</a>${safeMeeting ? isClosed ? '<button type="button" disabled title="Google Meet is unavailable for completed or cancelled consultations">Join Google Meet</button>' : `<a href="${escapeHtml(safeMeeting)}" target="_blank" rel="noopener noreferrer">Join Google Meet</a>` : ''}</div>
+      ${!isClosed && meeting?.mode === 'reschedule_sync_pending' ? '<p>Google Meet invite pending. Check here for the updated link.</p>' : ''}`;
   }
 
   function renderPrescriptions(items) {

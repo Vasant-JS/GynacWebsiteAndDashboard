@@ -30,15 +30,15 @@
         <dialog class="dw-dialog da-reschedule" id="appointments-reschedule" aria-labelledby="appointments-reschedule-title" aria-describedby="appointments-reschedule-current">
           <form id="appointments-reschedule-form">
             <h2 id="appointments-reschedule-title">Reschedule consultation</h2>
-            <p class="da-reschedule-current" id="appointments-reschedule-current"></p>
+            <p class="da-reschedule-current" id="appointments-reschedule-current" data-reschedule-current></p>
             <div class="da-reschedule-fields">
-              <label>New date<input id="appointments-reschedule-date" type="date" required autofocus></label>
-              <label>New time (IST)<select id="appointments-reschedule-time" required disabled></select></label>
+              <label>New date<input id="appointments-reschedule-date" name="date" type="date" required autofocus></label>
+              <label>New time (IST)<select id="appointments-reschedule-time" name="time" required disabled></select></label>
             </div>
             <p class="da-feedback" id="appointments-reschedule-status" role="status"></p>
-            <button class="da-button da-button--light" id="appointments-reschedule-retry" type="button" hidden>Reload available times</button>
+            <button class="da-button da-button--light" id="appointments-reschedule-retry" data-reschedule-retry type="button" hidden>Reload available times</button>
             <div class="da-reschedule-actions">
-              <button class="da-button da-button--light" id="appointments-reschedule-cancel" type="button">Cancel</button>
+              <button class="da-button da-button--light" id="appointments-reschedule-cancel" data-reschedule-cancel type="button">Cancel</button>
               <button class="da-button" id="appointments-reschedule-save" type="submit" disabled>Save reschedule</button>
             </div>
           </form>
@@ -50,7 +50,7 @@
   <nav class="aura-mobile-nav"></nav>
   <script src="/assets/js/doctor-page.js?v=20261112-shell"></script><script src="/assets/js/aura-core.js?v=2026070816"></script>
   <script src="/assets/js/doctor-portal.js?v=20261106-workspace"></script>
-  <script src="/assets/js/doctor-appointments.js?v=20261230-reschedule"></script>
+  <script src="/assets/js/doctor-appointments.js?v=20261230-calendar-sync"></script>
   <script src="/assets/js/aura-sidebar.js?v=20261112-shell"></script>
 </body>
 </html>

@@ -60,15 +60,92 @@
     outlet.innerHTML=card('Record fields',`<p class="admin-muted">Fields currently configured for hospital records.</p>${table(['Record type','Field','Key','Status'],attributes.map(a=>`<tr><td>${esc(a.entity_type)}</td><td><strong>${esc(a.label)}</strong></td><td>${esc(a.attribute_key||a.key||'—')}</td><td>${badge(a.is_active?'ACTIVE':'INACTIVE')}</td></tr>`))}`)+card('Workspace information',`<div class="admin-info-grid"><div><span class="admin-icon">${icon('local_hospital')}</span><h3>Sumohan Care</h3><p class="admin-muted">Shivamogga · Established 1984</p></div><div><span class="admin-icon">${icon('schedule')}</span><h3>India Standard Time</h3><p class="admin-muted">Dates and times are displayed in IST.</p></div><div><span class="admin-icon">${icon('manage_accounts')}</span><h3>Doctor profiles</h3><p class="admin-muted">Manage accounts, experience, and languages.</p>${button('Manage doctors','arrow_forward','/admin/doctors.html')}</div></div>`);
   }
   async function whatsapp(){outlet.innerHTML=card('WhatsApp integration',`<div class="admin-empty"><span class="admin-icon">${icon('chat')}</span><h2>Awaiting WhatsApp configuration</h2><p>Messaging setup is pending provider details. Booking messages and delivery logs will be available once the integration is connected.</p><div class="admin-row-actions">${button('Contact enquiries','mail','/admin/enquiries.html')}${button('Patient records','group','/admin/patients.html')}</div></div>`);}
-  async function reports(signal){
-    const data=await api('/api/admin/reports',{},signal);if(signal.aborted)return;
-    outlet.innerHTML=card('All appointment reports',`<p class="admin-muted">Latest 500 appointments. Exports download complete data.</p><p class="admin-status" id="admin-report-status" role="status"></p>${table(['Patient','Doctor','Schedule','Status','Paid','Actions'],data.appointments.map(a=>`<tr><td>${esc(a.patient_name)}</td><td>${esc(a.doctor_name || 'Unassigned')}</td><td>${(a.schedule_history || []).map(h=>`<small style="opacity:.55"><s>${date(h.appointmentAt)}</s> · Rescheduled by ${esc(h.rescheduledBy)}</small>`).join('')}<strong>${date(a.appointment_at)}</strong></td><td>${badge(a.status)}</td><td>${money(a.paid_amount)}</td><td><button class="admin-button admin-button--small" data-admin-reschedule="${esc(a.id)}">Reschedule</button></td></tr>`))}`,'<a class="admin-button" href="/api/admin/reports.csv" download>Appointments CSV</a><a class="admin-button admin-button--light" href="/api/admin/reports/payments.csv" download>Payments CSV</a>');
-    outlet.querySelectorAll('[data-admin-reschedule]').forEach(button=>button.onclick=async()=>{
-      const dateValue=prompt('New date (YYYY-MM-DD)');if(!dateValue)return;
-      const time=prompt('New 30-minute slot (for example 09:00 AM)');if(!time)return;
-      const status=document.getElementById('admin-report-status');
-      try{await api('/api/admin/appointments/'+encodeURIComponent(button.dataset.adminReschedule)+'/reschedule',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({date:dateValue,time})},signal);await reports(signal);}
-      catch(error){status.textContent=error.message;status.dataset.error='true';}
+  async function reports(signal, confirmation = ''){
+    const [{ appointments }, { bindStaffReschedule, calendarPending, calendarPendingMessage }] = await Promise.all([
+      api('/api/admin/reports', {}, signal),
+      import('/assets/js/staff-reschedule.mjs?v=20261230'),
+    ]);
+    if (signal.aborted) return;
+    const rows = appointments.map(appointment => {
+      const pending = calendarPending(appointment.meeting_mode) && !['CANCELLED', 'COMPLETED'].includes(appointment.status);
+      const history = (appointment.schedule_history || []).map(item =>
+        `<small><s>${date(item.appointmentAt)}</s> · Rescheduled by ${esc(item.rescheduledBy)}</small>`).join('');
+      const reschedule = appointment.doctor_id
+        ? `<button class="admin-button admin-button--small" type="button" data-admin-reschedule="${esc(appointment.id)}">Reschedule</button>`
+        : '<small>Doctor assignment required</small>';
+      const retry = pending
+        ? `<button class="admin-button admin-button--light admin-button--small" type="button" data-admin-calendar="${esc(appointment.id)}">Retry Calendar sync</button>` : '';
+      return `<tr><td>${esc(appointment.patient_name)}</td><td>${esc(appointment.doctor_name || 'Unassigned')}</td>
+        <td>${history}<strong>${date(appointment.appointment_at)} IST</strong></td>
+        <td>${badge(appointment.status)}${pending ? '<small>Google Calendar invite pending</small>' : ''}</td>
+        <td>${money(appointment.paid_amount)}</td><td><div class="admin-row-actions">${reschedule}${retry}</div></td></tr>`;
+    });
+    outlet.innerHTML = card('All appointment reports', `
+      <p class="admin-muted">Latest 500 appointments. Exports download complete data.</p>
+      <p class="admin-status" id="admin-report-status" role="status">${esc(confirmation)}</p>
+      ${table(['Patient', 'Doctor', 'Schedule', 'Status', 'Paid', 'Actions'], rows)}
+      <dialog class="admin-card admin-reschedule" aria-labelledby="admin-reschedule-title" aria-describedby="admin-reschedule-current">
+        <h2 id="admin-reschedule-title">Reschedule consultation</h2>
+        <p class="admin-muted" id="admin-reschedule-current" data-reschedule-current></p>
+        <form class="admin-form-grid">
+          <label>New date<input class="admin-input" name="date" type="date" required autofocus></label>
+          <label>New time (IST)<select class="admin-input" name="time" required disabled></select></label>
+          <p class="admin-status admin-wide" role="status"></p>
+          <button class="admin-button admin-button--light admin-wide" type="button" data-reschedule-retry hidden>Reload available times</button>
+          <div class="admin-form-actions admin-wide">
+            <button class="admin-button admin-button--light" type="button" data-reschedule-cancel>Cancel</button>
+            <button class="admin-button" type="submit" disabled>Save reschedule</button>
+          </div>
+        </form>
+      </dialog>`, '<a class="admin-button" href="/api/admin/reports.csv" download>Appointments CSV</a><a class="admin-button admin-button--light" href="/api/admin/reports/payments.csv" download>Payments CSV</a>');
+
+    const status = outlet.querySelector('#admin-report-status');
+    let busy = false;
+    function onBusy(value) { busy = value; U.busy = value; }
+    async function refreshReport(text) {
+      try {
+        await reports(signal, text);
+      } catch {
+        status.textContent = text + ' Refresh Reports to see the updated appointment.';
+      }
+    }
+    const openReschedule = bindStaffReschedule({
+      dialog: outlet.querySelector('.admin-reschedule'),
+      appointmentsUrl: '/api/admin/appointments',
+      request: (path, options) => api(path, options, signal),
+      signal,
+      onBusy,
+      onSaved: async appointment => {
+        onBusy(true);
+        const pending = calendarPending(appointment.metadata?.virtualMeeting?.mode);
+        await refreshReport('Consultation rescheduled to ' + date(appointment.appointment_at) + ' IST.' + (pending ? ' ' + calendarPendingMessage : ''));
+        onBusy(false);
+      },
+    });
+    outlet.querySelectorAll('[data-admin-reschedule]').forEach(button => {
+      button.onclick = () => {
+        const appointment = appointments.find(item => item.id === button.dataset.adminReschedule);
+        if (!busy && appointment) openReschedule({ id: appointment.id, name: appointment.patient_name, appointmentAt: appointment.appointment_at });
+      };
+    });
+    outlet.querySelectorAll('[data-admin-calendar]').forEach(button => {
+      button.onclick = async () => {
+        if (busy) return;
+        onBusy(true);
+        button.disabled = true;
+        status.textContent = 'Updating the Google Calendar invite…';
+        status.dataset.error = 'false';
+        try {
+          await api('/api/admin/appointments/' + encodeURIComponent(button.dataset.adminCalendar) + '/calendar-sync', { method: 'PATCH' }, signal);
+          await refreshReport('Google Calendar invite updated.');
+        } catch (error) {
+          status.textContent = error.message;
+          status.dataset.error = 'true';
+        } finally {
+          button.disabled = false;
+          onBusy(false);
+        }
+      };
     });
   }
   const pages={dashboard,doctors,patients,revenue,reports,enquiries,settings,whatsapp};
